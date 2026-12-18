@@ -1,0 +1,157 @@
+buildscript {
+	repositories { mavenCentral() }
+	dependencies { classpath 'com.guardsquare:proguard-gradle:7.4.2' }
+}
+
+plugins {
+	id 'fabric-loom' version '1.7-SNAPSHOT'
+	id 'maven-publish'
+}
+
+import proguard.gradle.ProGuardTask
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+	archivesName = project.archives_base_name
+}
+
+remapJar {
+    archiveFileName = "LeatherCompanion.jar"
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+	// To change the versions see the gradle.properties file
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+	// Fabric API. This is technically optional, but you probably want it anyway.
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+
+	// LeatherBridge - runtime compat shims for Mojang/Yarn APIs. Compiled against only;
+	// not bundled in (jar-in-jar) since it ships as its own separate mod jar. Rebuild it via
+	// LeatherBridge/build.bat and drop the output into libs/ when it changes.
+	modCompileOnly files("libs/LeatherBridge.jar")
+
+	// NanoVG - GPU vector UI rendering (how OneConfig/OneClient draws its UI). MC ships LWJGL
+	// 3.3.3 core/opengl but NOT the nanovg module, so we add it + its natives and jar-in-jar
+	// both into the mod so they load at runtime. Core LWJGL is provided by MC (same 3.3.3).
+	implementation "org.lwjgl:lwjgl-nanovg:3.3.3"
+	include "org.lwjgl:lwjgl-nanovg:3.3.3"
+	['natives-linux', 'natives-windows', 'natives-macos', 'natives-macos-arm64'].each { natives ->
+		runtimeOnly "org.lwjgl:lwjgl-nanovg:3.3.3:${natives}"
+		include "org.lwjgl:lwjgl-nanovg:3.3.3:${natives}"
+	}
+
+	// WebP decoding for Modrinth icons in Leather Browse (stb_image can't read WebP). Pure Java, ~0.5 MB for
+	// all six jars; Loom's include doesn't pull transitives, so each one is listed.
+	['com.twelvemonkeys.imageio:imageio-webp', 'com.twelvemonkeys.imageio:imageio-core', 'com.twelvemonkeys.imageio:imageio-metadata',
+	 'com.twelvemonkeys.common:common-lang', 'com.twelvemonkeys.common:common-io', 'com.twelvemonkeys.common:common-image'].each { lib ->
+		implementation "${lib}:3.12.0"
+		include "${lib}:3.12.0"
+	}
+}
+
+processResources {
+	inputs.property "version", project.version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": project.version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 21
+}
+
+java {
+	withSourcesJar()
+
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
+}
+
+jar {
+	from("LICENSE") {
+		rename { "${it}_${project.base.archivesName.get()}"}
+	}
+	// In META-INF/MANIFEST.MF, read before anyone opens a single .class file (jar tool, `unzip -p`,
+	// most jar/decompiler GUIs show the manifest first).
+	manifest {
+		attributes(
+			'Implementation-Title': 'Leather Companion',
+			'Implementation-Vendor': 'Leather Client (leatherclient.net)',
+			'Leather-License': 'DogeGage Source Available License v1.0 - see LICENSE.txt',
+			'Leather-Notice': 'Leather Client - DogeGage Source Available License v1.0. See LICENSE.txt.', decompiling, deobfuscating, remapping, '
+				'repackaging or recreating this software is prohibited without written permission from the ' +
+		)
+	}
+}
+
+// Renames our own class/method/field names so the shipped jar doesn't decompile back into
+// readable source. Everything Fabric/Mixin/Gson touch by NAME (not by direct reference) has to
+// stay exactly as-is or it silently breaks at runtime instead of failing to compile:
+//  - the fabric.mod.json entrypoint class
+//  - every mixin class (injection targets are matched by method signature against vanilla)
+//  - every class Gson (de)serializes JSON into by reflecting on field names
+// Everything else (GUI pages, HUD modules, util classes, most of the network client) gets
+// renamed. Shrinking/optimizing are off on purpose - those remove or restructure code based on
+// what ProGuard can *prove* is reachable, and it can't see Fabric's reflection-based entrypoint
+// loading or mixin application, so either one risks silently deleting something load-bearing.
+//
+// Runs BEFORE Loom's remapJar, not after. Our code compiles against "named" (Yarn-mapped)
+// classes, e.g. net.minecraft.client.MinecraftClient - remapJar is the step that rewrites those
+// references to the real runtime names (net.minecraft.class_310 etc). Obfuscating the
+// already-remapped jar while pointing ProGuard's libraryjars at compileClasspath (still
+// "named") meant the method descriptors ProGuard saw didn't match the library's real ones, so it
+// couldn't tell an anonymous class's method was overriding a Fabric API interface and renamed it
+// - the interface still expected the original name at runtime -> AbstractMethodError. Running
+// this on the PRE-remap jar keeps injars and libraryjars in the same "named" mapping, so the
+// descriptors actually match and ProGuard correctly protects every real override.
+tasks.register('obfuscateJar', ProGuardTask) {
+	dependsOn tasks.jar
+	def rawJar = tasks.jar.archiveFile.get().asFile
+	def obfJar = file("${buildDir}/libs/leathercompanion-obf-intermediate.jar")
+
+	injars rawJar
+	outjars obfJar
+
+	libraryjars sourceSets.main.compileClasspath
+	if (JavaVersion.current().isJava9Compatible()) {
+		libraryjars "${System.getProperty('java.home')}/jmods", jarfilter: '!**.jar', filter: '!module-info.class'
+	}
+
+	dontshrink()
+	dontoptimize()
+	dontwarn '**'
+	dontnote '**'
+	keepattributes '*'
+
+	keep 'class com.leatherclient.mod.LeatherCompanionClient { *; }'
+	keep 'class com.leatherclient.mod.mixin.** { *; }'
+	keep 'class com.leatherclient.mod.network.LeatherNetworkClient$* { *; }'
+	keep 'class com.leatherclient.mod.network.AuthPayloads$* { *; }'
+	keep 'class com.leatherclient.mod.api.LeatherApi$UserProfile { *; }'
+	// Gson saves these by field name, so renaming them would scramble every config whenever a field is added.
+	keep 'class com.leatherclient.mod.config.LeatherConfig$* { *; }'
+	// EnumMap / EnumSet reflectively call values() and valueOf(String) on enum classes.
+	keepclassmembers 'enum * { public static **[] values(); public static ** valueOf(java.lang.String); }'
+}
+
+remapJar {
+	dependsOn obfuscateJar
+	inputFile.set(file("${buildDir}/libs/leathercompanion-obf-intermediate.jar"))
+	archiveFileName = "LeatherCompanion.jar"
+}
+
+test {
+	useJUnitPlatform()
+}

@@ -1,0 +1,14 @@
+{
+  "providers": [
+    {
+      "type": "ttf",
+      "file": "leathercompanion:badge_s6.ttf",
+      "shift": [
+        0,
+        0
+      ],
+      "size": 10.0,
+      "oversample": 6.0
+    }
+  ]
+}

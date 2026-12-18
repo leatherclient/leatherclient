@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private)
+    url: mailto:hi@leatherclient.net
+    about: Do not report security bugs publicly. Email hi@leatherclient.net directly.
+  - name: General Support & Community (Discord)
+    url: https://discord.gg/EQrv8BGKc8
+    about: Questions, setup help, or general chat? Join the Leather Client Discord.

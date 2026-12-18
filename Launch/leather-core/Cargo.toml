@@ -1,0 +1,42 @@
+[package]
+name = "leather-core"
+version.workspace = true
+description = "Leather Client launcher core (no UI framework)"
+authors.workspace = true
+edition.workspace = true
+license-file = "LICENSE.txt"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+# rustls instead of the system OpenSSL: one binary runs on every distro (and no libssl.so.N
+# mismatch between the build machine and the user's), and Windows needs no extra TLS setup.
+reqwest = { version = "0.11", default-features = false, features = ["stream", "json", "rustls-tls"] }
+tokio = { version = "1", features = ["full"] }
+sha1 = "0.10"
+# Deflate covers mod jars, modpacks and Java runtimes; the default bzip2/zstd/aes codecs only added
+# a libbz2 dependency and size.
+zip = { version = "0.6", default-features = false, features = ["deflate", "time"] }
+dirs = "5.0"
+futures-util = "0.3"
+uuid = { version = "1.0", features = ["v4"] }
+chrono = "0.4"
+futures = "0.3"
+discord-rich-presence = "0.2.3"
+sha2 = "0.10"
+base64 = "0.21"
+keyring = "2.3.3"
+flate2 = "1"
+tar = "0.4"
+image = "0.25"
+open = "5"
+minisign-verify = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[features]
+# Build with Dev tab and dev tooling enabled (what a test build for the owner uses).
+dev = []
+# Tester build: Beta tab, BETA badge, companion auto-update off by default (see beta.rs).
+beta = []

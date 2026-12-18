@@ -1,0 +1,243 @@
+name: Release Launch
+
+# Builds and signs the native (iced) Windows and Linux launchers, then serves them as workflow
+# artifacts so they can be downloaded from the Actions run page. Nothing is published to
+# Leather-Client/version from here - the previous publish step failed with 403 because
+# RELEASES_REPO_TOKEN could not create releases, and pushing a release is a separate, deliberate act.
+#
+# Packaging lives in Launch/packaging/ so a release can also be built by hand; this workflow only
+# runs those scripts. File names match every earlier (Tauri) release, and the updater archives are
+# signed with the same key, so installed Tauri launchers update straight onto the native build.
+#
+# macOS builds in macos-dev.yml the same way: signed, uploaded, never published.
+
+on:
+  push:
+    tags:
+      - "launch-v*"
+  # Lets a build be re-run from the Actions tab without force-moving the tag.
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: Release notes for latest.json
+        required: false
+        default: ""
+      beta:
+        description: Tester build (Beta tab + BETA badge). Skips latest.json so it can't ship as an update.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Tag pushes have no inputs, so this is empty (a stable build) unless dispatched with beta ticked.
+  BETA_FEATURES: ${{ inputs.beta && '--features beta' || '' }}
+  BETA_SUFFIX: ${{ inputs.beta && '-beta' || '' }}
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Artifact names carry the version from Launch/Cargo.toml rather than the ref name, so a
+      # launch-vX.Y.Z tag push and a manual workflow_dispatch (ref = "main") label identically.
+      - name: Derive version
+        id: ver
+        run: |
+          source Launch/packaging/common.sh
+          version=$(launcher_version)
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Building v${version}"
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Launch
+
+      - name: Build launcher
+        working-directory: Launch
+        run: cargo build --release --locked -p leather-ui $BETA_FEATURES
+
+      - name: Install NSIS
+        run: |
+          if ! command -v makensis >/dev/null; then
+            choco install nsis -y --no-progress
+          fi
+          echo "C:\\Program Files (x86)\\NSIS" >> "$GITHUB_PATH"
+
+      - name: Build installer
+        run: Launch/packaging/windows/build-installer.sh Launch/target/release/leather-ui.exe Launch/target/release/bundle/nsis
+
+      # The repo secrets keep their Tauri v1-era names; the signer reads the v2 names.
+      - name: Sign updater archive
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
+        run: |
+          v="${{ steps.ver.outputs.version }}"
+          Launch/packaging/sign-update.sh "Launch/target/release/bundle/nsis/Leather.Client_${v}_x64-setup.nsis.zip"
+
+      # upload-artifact only fails when NO pattern matches, so a partially-matched set uploads
+      # silently short - that is exactly how a previous run shipped 2 of 8 files. Check every
+      # name, and fail loudly on any that is absent. (The MSI is gone with Tauri: the NSIS
+      # installer is what the site, bootstrap stub and updater all use.)
+      - name: Verify expected files exist
+        working-directory: Launch/target/release/bundle
+        run: |
+          set -euo pipefail
+          v="${{ steps.ver.outputs.version }}"
+          missing=0
+          for f in \
+            "nsis/LeatherClient-Setup.exe" \
+            "nsis/LeatherClient-Setup.exe.sha256" \
+            "nsis/Leather.Client_${v}_x64-setup.exe" \
+            "nsis/Leather.Client_${v}_x64-setup.nsis.zip" \
+            "nsis/Leather.Client_${v}_x64-setup.nsis.zip.sig"
+          do
+            if [ -f "$f" ]; then
+              printf '  ok       %-55s %s\n' "$f" "$(du -h "$f" | cut -f1)"
+            else
+              printf '  MISSING  %s\n' "$f"
+              echo "::error::Expected release file is missing: $f"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      # Literal paths, no globs - paired with the check above this cannot silently drop a file.
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: LeatherClient-Windows-${{ steps.ver.outputs.version }}${{ env.BETA_SUFFIX }}
+          path: |
+            Launch/target/release/bundle/nsis/LeatherClient-Setup.exe
+            Launch/target/release/bundle/nsis/LeatherClient-Setup.exe.sha256
+            Launch/target/release/bundle/nsis/Leather.Client_${{ steps.ver.outputs.version }}_x64-setup.exe
+            Launch/target/release/bundle/nsis/Leather.Client_${{ steps.ver.outputs.version }}_x64-setup.nsis.zip
+            Launch/target/release/bundle/nsis/Leather.Client_${{ steps.ver.outputs.version }}_x64-setup.nsis.zip.sig
+          if-no-files-found: error
+          retention-days: 7
+
+  build-linux:
+    # The oldest supported runner: the binary needs glibc >= 2.35, so it runs on Ubuntu 22.04,
+    # Debian 12, Mint 21 and anything newer. Building on 24.04 would raise that floor to 2.39.
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Derive version
+        id: ver
+        run: |
+          source Launch/packaging/common.sh
+          version=$(launcher_version)
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Building v${version}"
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Launch
+
+      # No webkit/appindicator any more: the native launcher only dlopens the usual desktop libs.
+      # rpm provides rpmbuild for the .rpm.
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm desktop-file-utils
+
+      - name: Build launcher
+        working-directory: Launch
+        run: cargo build --release --locked -p leather-ui $BETA_FEATURES
+
+      - name: Build packages
+        run: Launch/packaging/linux/build-packages.sh Launch/target/release/leather-ui Launch/target/release/bundle
+
+      - name: Sign updater archives
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
+        working-directory: Launch/target/release/bundle
+        run: |
+          v="${{ steps.ver.outputs.version }}"
+          ../../../packaging/sign-update.sh \
+            "leather-client_${v}_amd64.AppImage.tar.gz" \
+            "leather-client_${v}_amd64.AppImage"
+
+      - name: Compute checksums
+        working-directory: Launch/target/release/bundle
+        run: |
+          set -euo pipefail
+          v="${{ steps.ver.outputs.version }}"
+          sha256sum "leather-client_${v}_amd64.AppImage" > "leather-client_${v}_amd64.AppImage.sha256"
+          sha256sum "leather-client_${v}_amd64.AppImage.tar.gz" > "leather-client_${v}_amd64.AppImage.tar.gz.sha256"
+          # The same nine Linux binaries the previous releases listed, with their hashes. The
+          # desktop file, metainfo and updater manifest are deliberately excluded, as in v1.1.0.
+          sha256sum \
+            "leather-client-flatpak-${v}-x86_64.tar.gz" \
+            "leather-client_${v}_amd64.AppImage" \
+            "leather-client_${v}_amd64.AppImage.sha256" \
+            "leather-client_${v}_amd64.AppImage.sig" \
+            "leather-client_${v}_amd64.AppImage.tar.gz" \
+            "leather-client_${v}_amd64.AppImage.tar.gz.sha256" \
+            "leather-client_${v}_amd64.AppImage.tar.gz.sig" \
+            "leather-client_${v}_amd64.deb" \
+            "leather-client_${v}_x86_64.rpm" \
+            > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: LeatherClient-Linux-${{ steps.ver.outputs.version }}${{ env.BETA_SUFFIX }}
+          path: |
+            Launch/target/release/bundle/leather-client_${{ steps.ver.outputs.version }}_amd64.deb
+            Launch/target/release/bundle/leather-client_${{ steps.ver.outputs.version }}_x86_64.rpm
+            Launch/target/release/bundle/leather-client_${{ steps.ver.outputs.version }}_amd64.AppImage
+            Launch/target/release/bundle/leather-client_${{ steps.ver.outputs.version }}_amd64.AppImage.sha256
+            Launch/target/release/bundle/leather-client_${{ steps.ver.outputs.version }}_amd64.AppImage.sig
+            Launch/target/release/bundle/leather-client_${{ steps.ver.outputs.version }}_amd64.AppImage.tar.gz
+            Launch/target/release/bundle/leather-client_${{ steps.ver.outputs.version }}_amd64.AppImage.tar.gz.sha256
+            Launch/target/release/bundle/leather-client_${{ steps.ver.outputs.version }}_amd64.AppImage.tar.gz.sig
+            Launch/target/release/bundle/leather-client-flatpak-${{ steps.ver.outputs.version }}-x86_64.tar.gz
+            Launch/target/release/bundle/SHA256SUMS.txt
+            Launch/target/release/bundle/flathub/net.leatherclient.LeatherClient.desktop
+            Launch/target/release/bundle/flathub/net.leatherclient.LeatherClient.metainfo.xml
+          if-no-files-found: error
+          retention-days: 7
+
+  # tauri-action never produced latest.json in a serve-only build, so it was assembled by hand.
+  # Now it is built from the two signatures above; upload it with the release when publishing.
+  update-manifest:
+    needs: [build-windows, build-linux]
+    if: ${{ !inputs.beta }}
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Write latest.json
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          v="${{ needs.build-windows.outputs.version }}"
+          Launch/packaging/make-latest-json.sh latest.json "${NOTES:-Leather Client $v}" \
+            "artifacts/LeatherClient-Windows-$v/Leather.Client_${v}_x64-setup.nsis.zip.sig" \
+            "artifacts/LeatherClient-Linux-$v/leather-client_${v}_amd64.AppImage.tar.gz.sig"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LeatherClient-latest-json-${{ needs.build-windows.outputs.version }}
+          path: latest.json
+          if-no-files-found: error
+          retention-days: 7

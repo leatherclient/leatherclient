@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "leatherbridge",
+  "version": "${version}",
+  "name": "LeatherBridge 1.8.9",
+  "description": "Compatibility shims for Leather Client on Minecraft 1.8.9",
+  "authors": [
+    "Leather Client Team"
+  ],
+  "contact": {},
+  "license": "DogeGage Source Available License v1.0",
+  "custom": {
+    "leather:notice": "Licensed under the DogeGage Source Available License v1.0 (see LICENSE.txt). Not open source; binary distribution and standalone re-uploads are prohibited."
+  },
+  "icon": "assets/leatherbridge/icon.png",
+  "environment": "client",
+  "entrypoints": {},
+  "mixins": [],
+  "depends": {
+    "fabricloader": ">=0.14.0",
+    "minecraft": "*",
+    "java": ">=8"
+  }
+}

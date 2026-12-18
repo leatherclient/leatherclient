@@ -1,0 +1,16 @@
+# Base URL of the Leather Network local API server that this plugin verifies joins against.
+backend-url: "https://api.leatherclient.net"
+
+# Whether players without Leather Client are allowed to log in at all, using the manual
+# /login and /register commands. If false, they're kicked instead - use this to require
+# Leather Client (and skip the weaker local-password fallback entirely).
+allow-vanilla: true
+
+# Whether a player can join this server while already authenticated on a different Leather
+# Network server. If false, a second join is rejected with a message telling them to
+# disconnect from the other server first.
+allow-join-if-on-other-server: true
+
+# Seconds a player has to finish logging in (auto-auth or manual /login /register) before
+# being kicked. Minimum enforced is 10s.
+login-timeout-seconds: 60

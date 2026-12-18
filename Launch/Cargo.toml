@@ -1,0 +1,57 @@
+# The Leather Client launcher (native iced UI) and its workspace. `leather-core` is the launcher
+# backend with no UI framework; `bootstrap` (stable installer stub) stays standalone.
+# `workspace.package.version` is the only place the release version is set: CI and the packaging
+# scripts read it from here.
+[workspace]
+resolver = "2"
+members = ["leather-core"]
+exclude = ["bootstrap"]
+
+[workspace.package]
+version = "1.2.2"
+edition = "2021"
+authors = ["Leather Client Team"]
+
+[package]
+name = "leather-ui"
+version.workspace = true
+description = "Leather Client launcher (native Rust UI)"
+authors.workspace = true
+edition.workspace = true
+license-file = "../LICENSE.txt"
+
+[dependencies]
+iced = { version = "0.14", features = ["image", "svg", "tokio", "advanced"] }
+leather-core = { path = "leather-core" }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+reqwest = { version = "0.11", default-features = false, features = ["rustls-tls"] }
+chrono = "0.4"
+rfd = "0.15"
+image = { version = "0.25", default-features = false, features = ["png"] }
+tokio = { version = "1", features = ["sync", "time"] }
+dhat = { version = "0.3", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[build-dependencies]
+embed-resource = "3"
+
+[features]
+# Heap profile written to dhat-heap.json on exit: `cargo run --release --features heap-profile`.
+heap-profile = ["dep:dhat"]
+dev = ["leather-core/dev"]
+beta = ["leather-core/beta"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Debug builds decode images with an unoptimised `image` crate, which makes the screenshot gallery
+# crawl. Optimise dependencies (not our crates) even in dev so thumbnails and wgpu stay quick.
+[profile.dev.package."*"]
+opt-level = 3

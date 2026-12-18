@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-checklist:
+    name: PR Form & Checklist
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate PR description & checklist
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = (context.payload.pull_request.body || '').replace(/\r\n/g, '\n');
+            const stripComments = s => s.replace(/<!--[\s\S]*?-->/g, '').trim();
+
+            function sectionText(heading) {
+              const re = new RegExp(`^##\\s+${heading}\\s*\\n([\\s\\S]*?)(?=^##\\s+|$)`, 'im');
+              const m = body.match(re);
+              return m ? stripComments(m[1]) : '';
+            }
+
+            const missing = [];
+
+            const what = sectionText('What does this PR do\\?');
+            if (what.length < 10) missing.push('Fill out **What does this PR do?** (at least a brief description).');
+
+            const tested = sectionText('How was it tested\\?');
+            if (tested.length < 5) missing.push('Fill out **How was it tested?**');
+
+            const noAi = /-\s*\[[xX]\]\s*No AI tools were used for this PR\./.test(body);
+            const yesAi = /-\s*\[[xX]\]\s*AI tools were used/.test(body);
+            if (!noAi && !yesAi) {
+              missing.push('Check one box under **AI Usage Disclosure (Required)**.');
+            } else if (noAi && yesAi) {
+              missing.push('Check only **one** box under **AI Usage Disclosure (Required)** (not both).');
+            } else if (yesAi) {
+              const aiSection = sectionText('AI Usage Disclosure \\(Required\\)')
+                .split('\n')
+                .filter(l => !/^\s*-\s*\[[ xX]\]/.test(l))
+                .join('\n')
+                .trim();
+              if (aiSection.length < 10) {
+                missing.push('Describe which frontier model/tool you used and what files/functions it touched under **AI Usage Disclosure**.');
+              }
+            }
+
+            const requiredChecks = [
+              ['I read, understand, and tested my changes locally.', /-\s*\[[xX]\]\s*I read, understand, and tested my changes locally\./],
+              ['All Protected Mechanisms remain intact.', /-\s*\[[xX]\]\s*All Protected Mechanisms/],
+              ['Contribution submitted under Section 7 of LICENSE.txt.', /-\s*\[[xX]\]\s*I agree that my contribution is submitted under Section 7/],
+            ];
+            for (const [label, re] of requiredChecks) {
+              if (!re.test(body)) missing.push(`Check: **${label}**`);
+            }
+
+            if (missing.length > 0) {
+              core.setFailed('PR form incomplete:\n- ' + missing.join('\n- '));
+            } else {
+              core.info('PR form and checklist complete.');
+            }
+
+  rust-check:
+    name: Rust Build & Tests
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux GUI build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libxkbcommon-dev libwayland-dev libvulkan-dev libfontconfig1-dev \
+            libssl-dev libdbus-1-dev libsecret-1-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Launch -> target
+
+      - name: Run leather-core tests
+        working-directory: Launch
+        run: cargo test --locked
+
+      - name: Check launcher workspace
+        working-directory: Launch
+        run: cargo check --locked --workspace

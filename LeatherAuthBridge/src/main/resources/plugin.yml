@@ -1,0 +1,12 @@
+name: LeatherAuthBridge
+version: 1.0.0
+main: com.leatherclient.authbridge.LeatherAuthBridge
+api-version: 1.21
+description: Authentication bridge for the Leather Network
+commands:
+  login:
+    description: Login to your offline account
+    usage: /login <password>
+  register:
+    description: Register your offline account
+    usage: /register <password> <password>

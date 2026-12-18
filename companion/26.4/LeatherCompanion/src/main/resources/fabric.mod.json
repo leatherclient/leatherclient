@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "leathercompanion",
+  "version": "${version}",
+
+  "name": "Leather Companion",
+  "description": "Companion mod for Leather Client.",
+  "authors": [
+    "LeatherClient"
+  ],
+  "contact": {},
+
+  "license": "All Rights Reserved",
+  "custom": {
+    "leather:notice": "Leather Client - DogeGage Source Available License v1.0. See LICENSE.txt."
+  },
+  "icon": "assets/leathercompanion/icon.png",
+
+  "environment": "*",
+  "entrypoints": {
+    "client": [
+      "com.leatherclient.mod.LeatherCompanionClient"
+    ]
+  },
+  "mixins": [
+    "leathercompanion.mixins.json"
+  ],
+
+  "depends": {
+    "fabricloader": ">=0.19.0",
+    "minecraft": "~26.4",
+    "java": ">=25",
+    "fabric-api": "*",
+    "leatherbridge": ">=1.0"
+  }
+}

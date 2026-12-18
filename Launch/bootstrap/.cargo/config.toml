@@ -1,0 +1,12 @@
+# Statically link the MSVC C runtime so LeatherClient-WebSetup.exe does not import
+# VCRUNTIME140.dll. Without this it fails with "VCRUNTIME140.dll was not found" on any
+# Windows machine that has never had the Visual C++ Redistributable installed.
+# Cargo only picks this file up when it is run from inside Launch/bootstrap.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.i686-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

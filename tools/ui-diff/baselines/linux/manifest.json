@@ -1,0 +1,517 @@
+{
+  "arch": "x86_64",
+  "os": "linux",
+  "schema": 1,
+  "sheets": [
+    {
+      "file": "01-popups-and-modals.png",
+      "group": "popups",
+      "height": 3066,
+      "tiles": [
+        {
+          "h": 532,
+          "id": "popup_notice",
+          "label": "NOTICE MODAL",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 138
+        },
+        {
+          "h": 532,
+          "id": "popup_msa",
+          "label": "MSA SIGN-IN MODAL",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 982,
+          "y": 138
+        },
+        {
+          "h": 532,
+          "id": "popup_msa_copied",
+          "label": "MSA SIGN-IN (COPIED)",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 1900,
+          "y": 138
+        },
+        {
+          "h": 532,
+          "id": "popup_prompt_offline",
+          "label": "PROMPT: OFFLINE ACCT",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 730
+        },
+        {
+          "h": 532,
+          "id": "popup_prompt_delete",
+          "label": "PROMPT: DELETE ACCT",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 982,
+          "y": 730
+        },
+        {
+          "h": 532,
+          "id": "popup_confirm_delete",
+          "label": "CONFIRM DELETE MODAL",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 1900,
+          "y": 730
+        },
+        {
+          "h": 532,
+          "id": "modal_new_custom",
+          "label": "NEW INST: CUSTOM",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 1322
+        },
+        {
+          "h": 532,
+          "id": "modal_new_leather",
+          "label": "NEW INST: LEATHER",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 982,
+          "y": 1322
+        },
+        {
+          "h": 532,
+          "id": "modal_new_import",
+          "label": "NEW INST: IMPORT",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 1900,
+          "y": 1322
+        },
+        {
+          "h": 532,
+          "id": "modal_new_import_leather",
+          "label": "NEW INST: IMPORT LTH",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 1914
+        },
+        {
+          "h": 532,
+          "id": "modal_new_modrinth",
+          "label": "NEW INST: MODRINTH",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 982,
+          "y": 1914
+        },
+        {
+          "h": 532,
+          "id": "overlay_wizard",
+          "label": "SETUP WIZARD",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 1900,
+          "y": 1914
+        },
+        {
+          "h": 532,
+          "id": "overlay_install_64",
+          "label": "INSTALL PROGRESS 64%",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 2506
+        },
+        {
+          "h": 532,
+          "id": "overlay_launch_shimmer",
+          "label": "LAUNCH SHIMMER CARD",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 982,
+          "y": 2506
+        }
+      ],
+      "title": "POPUPS, MODALS & OVERLAYS",
+      "width": 2784
+    },
+    {
+      "file": "02-settings.png",
+      "group": "settings",
+      "height": 2474,
+      "tiles": [
+        {
+          "h": 532,
+          "id": "settings_accounts",
+          "label": "SETTINGS: ACCOUNTS",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 138
+        },
+        {
+          "h": 532,
+          "id": "settings_java",
+          "label": "SETTINGS: JAVA",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 982,
+          "y": 138
+        },
+        {
+          "h": 532,
+          "id": "settings_launcher",
+          "label": "SETTINGS: LAUNCHER",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 730
+        },
+        {
+          "h": 532,
+          "id": "settings_logs",
+          "label": "SETTINGS: LOGS",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 982,
+          "y": 730
+        },
+        {
+          "h": 532,
+          "id": "settings_beta",
+          "label": "SETTINGS: BETA",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 1322
+        },
+        {
+          "h": 532,
+          "id": "settings_public_dev",
+          "label": "SETTINGS: PUBLIC DEV",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 982,
+          "y": 1322
+        },
+        {
+          "h": 532,
+          "id": "settings_instances",
+          "label": "SETTINGS: INSTANCES",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 1914
+        },
+        {
+          "h": 532,
+          "id": "settings_updates",
+          "label": "SETTINGS: UPDATES",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 982,
+          "y": 1914
+        }
+      ],
+      "title": "SETTINGS SUB-TABS",
+      "width": 1866
+    },
+    {
+      "file": "03-main-and-config.png",
+      "group": "main",
+      "height": 2474,
+      "tiles": [
+        {
+          "h": 532,
+          "id": "play_ready",
+          "label": "PLAY (READY)",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 138
+        },
+        {
+          "h": 532,
+          "id": "play_dropdown",
+          "label": "PLAY (DROPDOWN OPEN)",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 982,
+          "y": 138
+        },
+        {
+          "h": 532,
+          "id": "play_playing",
+          "label": "PLAY (RUNNING)",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 1900,
+          "y": 138
+        },
+        {
+          "h": 532,
+          "id": "instances",
+          "label": "INSTANCES",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 730
+        },
+        {
+          "h": 532,
+          "id": "mods_installed",
+          "label": "MODS (INSTALLED)",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 982,
+          "y": 730
+        },
+        {
+          "h": 532,
+          "id": "mods_browse",
+          "label": "MODS (BROWSE)",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 1900,
+          "y": 730
+        },
+        {
+          "h": 532,
+          "id": "screenshots",
+          "label": "SCREENSHOTS",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 1322
+        },
+        {
+          "h": 532,
+          "id": "config_keybinds",
+          "label": "CONFIG: KEYBINDS",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 982,
+          "y": 1322
+        },
+        {
+          "h": 532,
+          "id": "config_sync_mods",
+          "label": "CONFIG: SYNC MODS",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 1900,
+          "y": 1322
+        },
+        {
+          "h": 532,
+          "id": "dev_tab",
+          "label": "DEV TAB",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 1914
+        },
+        {
+          "h": 532,
+          "id": "beta_tab",
+          "label": "BETA TAB",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 982,
+          "y": 1914
+        }
+      ],
+      "title": "MAIN PAGES & GAME CONFIG",
+      "width": 2784
+    },
+    {
+      "file": "04-network-and-news.png",
+      "group": "network",
+      "height": 2474,
+      "tiles": [
+        {
+          "h": 532,
+          "id": "net_inventory",
+          "label": "NETWORK: INVENTORY",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 138
+        },
+        {
+          "h": 532,
+          "id": "net_shop",
+          "label": "NETWORK: SHOP",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 982,
+          "y": 138
+        },
+        {
+          "h": 532,
+          "id": "net_leather_plus",
+          "label": "NETWORK: LEATHER+",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 730
+        },
+        {
+          "h": 532,
+          "id": "net_support",
+          "label": "NETWORK: SUPPORT",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 982,
+          "y": 730
+        },
+        {
+          "h": 532,
+          "id": "net_account",
+          "label": "NETWORK: ACCOUNT",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 1322
+        },
+        {
+          "h": 532,
+          "id": "net_info",
+          "label": "NETWORK: INFO",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 982,
+          "y": 1322
+        },
+        {
+          "h": 532,
+          "id": "news",
+          "label": "NEWS",
+          "src_h": 740,
+          "src_w": 1140,
+          "w": 820,
+          "x": 64,
+          "y": 1914
+        }
+      ],
+      "title": "LEATHER NETWORK & NEWS",
+      "width": 1866
+    },
+    {
+      "file": "05-instance-manager.png",
+      "group": "manager",
+      "height": 1882,
+      "tiles": [
+        {
+          "h": 532,
+          "id": "im_logs",
+          "label": "IM: MINECRAFT LOG",
+          "src_h": 620,
+          "src_w": 940,
+          "w": 807,
+          "x": 70,
+          "y": 138
+        },
+        {
+          "h": 532,
+          "id": "im_version",
+          "label": "IM: VERSION",
+          "src_h": 620,
+          "src_w": 940,
+          "w": 807,
+          "x": 988,
+          "y": 138
+        },
+        {
+          "h": 532,
+          "id": "im_mods",
+          "label": "IM: MODS (INSTALLED)",
+          "src_h": 620,
+          "src_w": 940,
+          "w": 807,
+          "x": 70,
+          "y": 730
+        },
+        {
+          "h": 532,
+          "id": "im_mods_browse",
+          "label": "IM: MODS (BROWSE)",
+          "src_h": 620,
+          "src_w": 940,
+          "w": 807,
+          "x": 988,
+          "y": 730
+        },
+        {
+          "h": 532,
+          "id": "im_resourcepacks",
+          "label": "IM: RESOURCE PACKS",
+          "src_h": 620,
+          "src_w": 940,
+          "w": 807,
+          "x": 70,
+          "y": 1322
+        },
+        {
+          "h": 532,
+          "id": "im_shaders",
+          "label": "IM: SHADERPACKS",
+          "src_h": 620,
+          "src_w": 940,
+          "w": 807,
+          "x": 988,
+          "y": 1322
+        }
+      ],
+      "title": "INSTANCE MANAGER",
+      "width": 1866
+    }
+  ],
+  "tile_size": [
+    900,
+    540
+  ],
+  "version": "1.2.0"
+}

@@ -1,0 +1,72 @@
+name: macOS Release Build
+
+# Builds the native (iced) launcher as an ad-hoc signed .app and DMG for Intel and Apple Silicon.
+# Apple Developer ID signing and notarisation happen outside CI. Self-update is not supported on
+# macOS (the launcher points users at the download page), so there is no updater archive.
+
+on:
+  workflow_dispatch:
+    inputs:
+      beta:
+        description: Tester build (Beta tab + BETA badge)
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "launch-v*"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  BETA_FEATURES: ${{ inputs.beta && '--features beta' || '' }}
+  BETA_SUFFIX: ${{ inputs.beta && '-beta' || '' }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+            label: Intel
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            label: Apple-Silicon
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Launch
+          key: ${{ matrix.target }}
+
+      - name: Build launcher
+        working-directory: Launch
+        run: cargo build --release --locked -p leather-ui --target ${{ matrix.target }} $BETA_FEATURES
+
+      # Beta runs name the files LeatherClient-macOS-<label>-beta.*, like the other platforms.
+      - name: Package app and DMG
+        run: |
+          set -euo pipefail
+          out="Launch/target/${{ matrix.target }}/release/bundle"
+          label="${{ matrix.label }}${BETA_SUFFIX}"
+          Launch/packaging/macos/build-app.sh "Launch/target/${{ matrix.target }}/release/leather-ui" "$out" "$label"
+          cd "$out"
+          shasum -a 256 LeatherClient-macOS-"$label".* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LeatherClient-macOS-${{ matrix.label }}${{ env.BETA_SUFFIX }}
+          path: |
+            Launch/target/${{ matrix.target }}/release/bundle/LeatherClient-macOS-${{ matrix.label }}${{ env.BETA_SUFFIX }}.app.zip
+            Launch/target/${{ matrix.target }}/release/bundle/LeatherClient-macOS-${{ matrix.label }}${{ env.BETA_SUFFIX }}.dmg
+            Launch/target/${{ matrix.target }}/release/bundle/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7

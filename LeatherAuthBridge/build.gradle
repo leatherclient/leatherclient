@@ -1,0 +1,35 @@
+plugins {
+    id 'java'
+}
+
+group = 'com.leatherclient'
+version = '1.0.0'
+
+repositories {
+    mavenCentral()
+    maven {
+        name = 'papermc'
+        url = 'https://repo.papermc.io/repository/maven-public/'
+    }
+}
+
+dependencies {
+    // Bumped from 1.21-R0.1 to match the actual server version (1.21.11) - needed for the
+    // Dialog API (Player#showDialog), which didn't exist yet on the base 1.21 API.
+    compileOnly 'io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+jar {
+    archiveBaseName = 'LeatherAuthBridge'
+    archiveVersion = ''
+    archiveClassifier = ''
+}

@@ -1,0 +1,3 @@
+# Keep signed manifest and signature files byte-identical across Windows/Linux/macOS
+assets/mods/versions.json binary
+*.sig binary

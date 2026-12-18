@@ -1,0 +1,58 @@
+name: Bug Report
+description: Report a bug in Leather Client, the Companion Mod, or LeatherAuthBridge
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Open a public issue here to report a bug. If you have a fix, open a PR and link it to this issue (e.g. `Closes #<number>`).
+        **Security vulnerabilities:** Do **not** post them publicly — email `hi@leatherclient.net` instead (see `SECURITY.md`).
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Launcher (Rust)
+        - Companion Mod (1.21.x)
+        - Companion Mod (26.x)
+        - LeatherAuthBridge (Paper/Spigot)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows
+        - Linux (AppImage)
+        - Linux (Flatpak / Flathub)
+        - Linux (.deb / .rpm / built from source)
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Launcher & Minecraft Version
+      placeholder: "e.g. Leather Client 1.2.2, Minecraft 1.21.11"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened & steps to reproduce
+      placeholder: "Describe what went wrong and the exact steps to trigger it."
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Crash Report
+      description: Paste relevant launcher or Minecraft logs (remove any personal tokens).
+      render: text

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "leatherbridge",
+  "version": "${version}",
+
+  "name": "Leather Bridge",
+  "description": "Runtime compatibility shims for Mojang/Yarn APIs that shift across Minecraft versions, used by Leather Companion.",
+  "authors": [
+    "LeatherClient"
+  ],
+  "contact": {},
+
+  "license": "All Rights Reserved",
+  "custom": {
+    "leather:notice": "Leather Client - DogeGage Source Available License v1.0. See LICENSE.txt."
+  },
+
+  "environment": "*",
+
+  "depends": {
+    "fabricloader": ">=0.16.2",
+    "minecraft": "~26.1",
+    "java": ">=21"
+  }
+}

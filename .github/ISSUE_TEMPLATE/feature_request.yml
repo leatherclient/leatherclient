@@ -1,0 +1,19 @@
+name: Feature Request
+description: Suggest a new feature or improvement for Leather Client
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What would you like to see?
+      placeholder: "Describe the feature or improvement clearly."
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it useful?
+      placeholder: "Explain the use case or problem it solves."
+    validations:
+      required: true

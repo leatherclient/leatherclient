@@ -1,0 +1,57 @@
+// Gave up on attempts to update this, if you care about 1.8.9 that much do it yourself. I dont have the time and the current companion works
+plugins {
+	id 'fabric-loom' version '1.7-SNAPSHOT'
+	id 'maven-publish'
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+	archivesName = "leathercompanion-1.8.9"
+}
+
+remapJar {
+    archiveFileName = "LeatherCompanion-1.8.9.jar"
+}
+
+repositories {
+	mavenCentral()
+	maven {
+		name = "Legacy Fabric"
+		url = "https://maven.legacyfabric.net/"
+	}
+}
+
+sourceSets {
+	main {
+		java {
+			srcDirs = ['src/main/java', 'bridge-src/main/java']
+		}
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:1.8.9"
+	mappings "net.legacyfabric:yarn:1.8.9+build.418:v2"
+	modImplementation "net.fabricmc:fabric-loader:0.14.22"
+}
+
+processResources {
+	inputs.property "version", project.version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": project.version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.encoding = "UTF-8"
+	it.options.release = 8
+	it.options.compilerArgs += ["-Xmaxerrs", "1000"]
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_1_8
+	targetCompatibility = JavaVersion.VERSION_1_8
+}

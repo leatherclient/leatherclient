@@ -1,0 +1,14 @@
+{
+  "providers": [
+    {
+      "type": "ttf",
+      "file": "leathercompanion:badge_s8.ttf",
+      "shift": [
+        0,
+        0
+      ],
+      "size": 10.0,
+      "oversample": 8.0
+    }
+  ]
+}

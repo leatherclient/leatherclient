@@ -1,0 +1,139 @@
+# DogeGage Source Available License
+
+**Version 1.0**
+
+> This is NOT an open source license. The source code is available for inspection, personal use, forking, and contribution only. All rights not expressly granted are reserved.
+
+## Project Details
+
+- **Software:** Leather Client
+- **Licensor:** DogeGage
+- **Copyright:** (c) 2026 DogeGage
+- **Official Website:** https://leatherclient.net
+- **Official Repository:** https://github.com/leatherclient/source
+- **Protected Mechanisms:** Microsoft/Minecraft account authentication and ownership verification, Leather Network session and identity verification, cosmetic and Leather Plus entitlement checks, launcher updater signature and version checks, LeatherAuthBridge server verification, dev mode (`IS_DEV_MODE` / `dev` feature), and beta mode (`IS_BETA_BUILD` / `beta` feature)
+- **Notice Email:** hi@leatherclient.net
+- **Governing Law:** the Province of Alberta and the federal laws of Canada that apply there
+
+By copying, forking, building, running, or otherwise using the Software, you agree to this license. If you do not agree, you have no permission to do any of those things.
+
+## 1. Definitions
+
+- **"Software"** means the project named above, including its source code, documentation, assets, build scripts, and every Build.
+- **"Build"** means any compiled, packaged, bundled, installer, executable, archive, container, image, or other non-source form of the Software, whether made by the Licensor or by you.
+- **"Modified Version"** means (a) any copy of the Software that has been changed in any way, (b) any work that contains, is derived from, or is a translation, port, transpilation, decompilation, obfuscation, or rewrite of any part of the Software, including one made with automated or AI tools, and (c) any patch, diff, loader, plugin, mod, script, or tool that is made to be applied to, injected into, or used to alter the Software or a Build (excluding ordinary Minecraft mods, resource packs, or shaders loaded by the Software that do not alter the Software itself).
+- **"Distribute"** means to make any copy of the Software, a Build, or a Modified Version available to anyone other than yourself, by any means and with or without payment. This includes uploading to any public or private hosting service, release page, package registry, CI artifact store, cloud storage link, torrent, file-sharing site, chat or messaging service, email, or physical media, and running the Software or a Modified Version as a service for others. It also includes distributing any patch, diff, script, or tool that produces a Build or Modified Version when applied.
+- **"Platform Fork"** means a fork of the Official Repository created using the hosting platform's built-in fork feature that remains visibly linked to the Official Repository as its upstream fork parent.
+- **"Official Channels"** means the Official Repository, the Official Website, and any other channel the Licensor publicly designates.
+- **"Protected Mechanisms"** means the specific mechanisms listed in the Project Details (excluding any statutory interoperability, diagnosis, maintenance, or repair rights that cannot be waived under applicable law).
+- **"Credits"** means all copyright notices, author credits, attribution, and license text in the source code, documentation, and user interface of the Software.
+
+## 2. Permissions
+
+The Licensor grants you a personal, non-exclusive, non-transferable, non-sublicensable, revocable license, subject to everything in this license, to:
+
+a. **Inspect.** View, read, and study the source code.
+
+b. **Run and modify privately.** Download and run official Builds from the Official Channels for everyday personal play (including playing on multiplayer servers and using ordinary Minecraft mods, resource packs, and shaders), or modify and build the Software from source for your own personal use on devices you control, subject to Section 3. Official server-side bridge plugins included in the Software (such as LeatherAuthBridge) may also be installed and run on Minecraft servers you operate, provided they are not modified to bypass Protected Mechanisms or redistributed. Builds you make yourself must stay with you and must never be Distributed.
+
+c. **Fork and contribute.** Create and maintain a Platform Fork of the Official Repository under the rules in Section 5. Fork users are strongly encouraged to submit improvements, fixes, and features back as pull requests to the Official Repository.
+
+d. **Create content.** Use, show, and discuss the Software in videos, streams, articles, and similar content, and earn money from that content (ads, sponsorships, memberships, donations, and similar), under Section 6.
+
+## 3. Conditions
+
+These apply to every copy you hold, including private ones and Platform Forks.
+
+a. **Credits stay.** You must not remove, hide, obscure, or alter the Credits.
+
+b. **Gates stay.** You must not remove, bypass, disable, weaken, spoof, enable restricted modes of, or interfere with any Protected Mechanism (including dev mode or beta mode), and you must not create, share, or use any tool, patch, loader, build flag override, or instructions made for that purpose. As a narrow exception, you may locally test, debug, fix, or strengthen a Protected Mechanism (including building locally with dev or beta flags) strictly to prepare a good-faith pull request to the Official Repository, provided no Build or bypass is Distributed and all gates remain enabled and unbypassed in the final submission.
+
+c. **Keep the license.** Every copy of the source code you hold must keep this license text.
+
+## 4. Prohibited Uses
+
+Except as expressly permitted in Section 2, you must not:
+
+a. Distribute the Software, any Build, or any Modified Version (including compiled binaries, installers, JARs, executables, archives, patches/diffs, or CI artifacts) anywhere, other than source code hosted in a permitted Platform Fork under Section 5 (and except as excused under Section 5(d)).
+
+b. Publish, re-upload, mirror, or host the source code of the Software or any Modified Version in a standalone repository or location separate from a Platform Fork (for example, downloading or cloning the code and publishing it under your own separate repository or project).
+
+c. Sell, rent, lease, sublicense, or commercially exploit the Software, any Build, or any Modified Version, other than through content creation under Section 6.
+
+d. Rebrand, relabel, or present the Software, a Platform Fork, or a Modified Version as your own original work or as an official product.
+
+e. Use the Licensor's names, logos, or trademarks in a way that suggests endorsement or affiliation.
+
+f. Use, or help others use, a Build or Modified Version that you know or should know was Distributed in breach of this license.
+
+g. Do indirectly what this license forbids you to do directly. Changing the form, language, packaging, hosting location, or file type of the Software, using an intermediary, or splitting a prohibited act into parts does not make it permitted.
+
+## 5. Forks and Pull Requests
+
+a. **Platform Forks are allowed.** You may create and keep a Platform Fork of the Official Repository, and make source modifications on it, as long as it remains linked as a fork of the Official Repository and complies with Sections 3 and 4.
+
+b. **Contributions strongly encouraged.** If you fix bugs, add features, or improve the Software in your Platform Fork, you are strongly encouraged to open a pull request to the Official Repository so the community can benefit from it.
+
+c. **No standalone re-uploads.** Deliberately detaching a fork, cloning the code into a separate standalone repository, or mirroring the source code outside a Platform Fork is prohibited. (If a fork loses its upstream link solely because the Licensor deletes, renames, or privatizes the Official Repository, that is not a breach by the fork owner.)
+
+d. **No binary distribution.** You must not publish, attach, upload, or otherwise Distribute any Build made from a Platform Fork (including via GitHub Releases, public CI/Actions artifacts, download links, Discord, or any third-party host). Builds of a fork may only be compiled and run locally by you for personal use or testing. (Unintentional artifact uploads triggered solely by unmodified upstream workflow files are not a breach if disabled or removed upon notice.)
+
+## 6. Creators
+
+a. You may earn money from content you make about the Software, including content that shows it running.
+
+b. You must not Distribute any Build or Modified Version through, with, or alongside the content. You may link to the Official Channels, but you must not link to or offer any Build or Modified Version from anywhere else, or tell viewers how to bypass a Protected Mechanism.
+
+c. You must not misrepresent the Software as your own, or the content as official, unless the Licensor says so in writing.
+
+## 7. Contributions
+
+If you submit a contribution to the Official Repository (a pull request, patch, issue code, or similar), you grant the Licensor, its successors, and its assigns a perpetual, worldwide, irrevocable, royalty-free, transferable, sublicensable copyright and patent license to use, modify, make, have made, sell, and Distribute the contribution under any terms, including other licenses. To the fullest extent permitted by law (including Section 14.1 of Canada's Copyright Act), you expressly and irrevocably waive all moral rights in your contribution in favour of the Licensor, its successors, assigns, and authorized licensees and users. You confirm that you have the right to grant these rights and that the contribution is your own work or properly licensed. The Licensor is not required to accept a contribution.
+
+## 8. Violations, Notice, and Termination
+
+a. If you violate this license, the Licensor may send you a written notice by email to any address you have made available (for example, on your account profile, fork, repository, website, or commit history), or, if there is none, by a message or issue on the platform where the violation appears.
+
+b. You have **5 days** from the day the notice is sent to fully correct the violation. That includes removing every infringing copy, standalone repository, and Build and any links to them.
+
+c. If you do not fully correct the violation within that time, all of your rights under this license end automatically, and the Licensor may send takedown notices (including under the DMCA and equivalent laws) to any host, platform, or service and pursue any other remedy available.
+
+d. If no contact method for you can be found, or if the violation is anonymous, or if the violation involves Distributing a Build, bypassing or disabling a Protected Mechanism, or publishing a standalone/rebranded copy of the Software, your rights under this license end immediately and the Licensor may file takedown notices (including under the DMCA and equivalent laws) immediately without first giving the 5 days.
+
+e. If you commit a violation again after correcting it, your rights end immediately and no further correction period applies.
+
+f. The correction period does not limit the Licensor's right to seek relief for harm already caused, or to seek an injunction or other urgent relief in any court in any country.
+
+g. When your rights end, you must stop all use of the Software and delete all copies. Sections 1, 4, 7, 9, 10, 11, and 13 continue to apply.
+
+## 9. No Warranty
+
+THE SOFTWARE IS PROVIDED "AS IS" AND "AS AVAILABLE", WITHOUT WARRANTY OF ANY KIND, EXPRESS, IMPLIED, OR STATUTORY, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, NON-INFRINGEMENT, ACCURACY, OR UNINTERRUPTED OR ERROR-FREE OPERATION. YOU USE THE SOFTWARE ENTIRELY AT YOUR OWN RISK.
+
+## 10. Limitation of Liability
+
+TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE LICENSOR AND CONTRIBUTORS WILL NOT BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT, OR OTHERWISE, ARISING FROM OR RELATED TO THE SOFTWARE OR ITS USE, INCLUDING LOSS OF DATA, ACCOUNTS, OR PROFITS.
+
+## 11. Third-Party Terms
+
+NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
+
+The Software is not an official product of, and is not approved by or associated with, any third party whose products it works with. You are responsible for following all third-party terms that apply to your use. Third-party libraries and components included or referenced by the Software remain subject to their own respective licenses.
+
+## 12. Reuse of This License Text
+
+The text of this license may be copied and adapted by anyone for their own projects. If you reuse or change the text, you must replace all fields in Project Details (including the Software name, website, repository URL, and email) and remove the name "DogeGage" from any changed version, and must not suggest that the Licensor endorses it.
+
+## 13. General
+
+a. All rights not expressly granted are reserved. Nothing in this license grants any right by implication, estoppel, or exhaustion.
+
+b. This license does not limit any right you have under law that cannot be waived by agreement.
+
+c. If any part of this license is found unenforceable, the rest stays in effect.
+
+d. The Licensor may assign this license. You may not.
+
+e. Failure or delay in enforcing any term of this license does not waive it.
+
+f. This license is the entire agreement about the Software's source code and Builds between you and the Licensor, and it is governed by the Governing Law in the Project Details. Separate terms (including the Leather Network Terms of Service, Privacy Policy, store/purchase terms, and any creator or commercial agreements) govern accounts, online services, purchases, and partnerships, and control in the event of any conflict.

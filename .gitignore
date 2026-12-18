@@ -1,0 +1,40 @@
+# deps / build output
+node_modules/
+dist/
+build/
+target/
+
+# rust
+Cargo.lock
+
+# gradle / java (fabric/minecraft mod cache lives here, causes "filename too long")
+.gradle/
+build/
+out/
+*.class
+.idea/
+*.iml
+
+# big binary junk
+*.zip
+*.rar
+*.7z
+*.exe
+*.dll
+*.msi
+
+# logs / os cruft
+*.log
+.DS_Store
+Thumbs.db
+
+# env
+.env
+.env.local
+
+# local server state and one-time codes
+localserver/*.db
+localserver/codes-*.txt
+
+# The launcher is an application: its lockfile is committed so CI builds what was tested.
+!Launch/Cargo.lock

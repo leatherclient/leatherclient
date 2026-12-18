@@ -1,0 +1,26 @@
+{
+  "required": true,
+  "package": "com.leatherclient.mod.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "EntityRendererMixin",
+    "AbstractClientPlayerEntityMixin",
+    "ChatHudMixin",
+    "InGameHudMixin",
+    "LegacySodiumOptionGroupMixin",
+    "MinecraftClientMixin",
+    "NametagBadgeMixin$OnEntity",
+    "NametagBadgeMixin$OnPlayer",
+    "PlayerListHudMixin",
+    "TitleScreenMixin",
+    "ParticleManagerMixin",
+    "SodiumOptionGroupMixin",
+    "PvPMixin$InteractionManagerMixin",
+    "PvPMixin$PlayerEntityMixin",
+    "WindowMixin",
+    "HudOverlayMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

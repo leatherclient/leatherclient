@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>net.leatherclient.LeatherClient</id>
+  <name>Leather Client</name>
+  <summary>A performance-focused Minecraft launcher and client</summary>
+  <developer id="net.leatherclient">
+    <name>Leather Client</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary=https://leatherclient.net/LICENSE.txt</project_license>
+  <description>
+    <p>
+      Leather Client makes it easy to play Minecraft with automatically managed
+      performance mods and useful screen tools from one launcher.
+    </p>
+    <p>
+      Create and manage instances, install the required Java runtime, sign in
+      with Microsoft, and keep supported client components up to date.
+    </p>
+    <p>
+      Minecraft requires a valid game license. Optional Leather Network purchases
+      include Leather Coins, cosmetics, and Leather Plus membership. The launcher
+      and instance management can be used without these optional purchases.
+    </p>
+  </description>
+  <launchable type="desktop-id">net.leatherclient.LeatherClient.desktop</launchable>
+  <provides>
+    <binary>leather-client</binary>
+  </provides>
+  <categories>
+    <category>Game</category>
+  </categories>
+  <url type="homepage">https://leatherclient.net/</url>
+  <url type="help">https://leatherclient.net/docs</url>
+  <url type="bugtracker">https://github.com/Leather-Client/version/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://leatherclient.net/LGUI.png</image>
+      <caption>Leather Client's instance and launch interface</caption>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="1.2.1" date="2026-12-12">
+      <description>
+        <p>
+          Mod downloads are now driven by the version manifest, so the launcher no longer needs an update to pick up a new Leather version.
+        </p>
+        <ul>
+          <li>New manifest schema 2: every Minecraft version declares its Companion and Bridge URL and checksum explicitly, with an automatic fall back to the older layout.</li>
+          <li>The New Instance version picker now reads the live manifest, so a newly published Leather version appears in the list on its own.</li>
+          <li>Cached manifest is kept as last-known-good, so a failed fetch no longer breaks installs.</li>
+          <li>Faster, more reliable asset resolution with a HEAD probe before download and support for absolute URLs.</li>
+          <li>Fixed instance cards losing their background on hover.</li>
+        </ul>
+      </description>
+      <url>https://github.com/Leather-Client/version/releases/tag/v1.2.1</url>
+    </release>
+    <release version="1.2.0" date="2026-11-30">
+      <description>
+        <p>
+          Our biggest launcher update yet — Leather Client has been completely rebuilt from the ground up as a native Rust app powered by Iced and Skia. No more browser engine under the hood.
+        </p>
+        <ul>
+          <li>100% native Iced + Rust rewrite: launches almost instantly, uses way less RAM, and feels buttery smooth everywhere.</li>
+          <li>Built-in Skia rendering with optional GPU acceleration in Settings for even smoother scrolling and animations.</li>
+          <li>Massive new Personalization tab in Launcher Settings: customize accent colors, solid/gradient/custom image backgrounds, corner roundness, UI scale, density, and sidebar layout.</li>
+          <li>Snappier Instances, Mods, and Screenshots pages that load way faster than before.</li>
+          <li>Fixed missing text and log rendering issues on Windows.</li>
+        </ul>
+      </description>
+      <url>https://github.com/Leather-Client/version/releases/tag/v1.2.0</url>
+    </release>
+    <release version="1.1.2" date="2026-11-03">
+      <description>
+        <ul>
+          <li>The launcher now runs natively on Wayland.</li>
+          <li>Added a Public Dev settings tab with an optional GPU rendering mode for NVIDIA on Linux.</li>
+          <li>Links now open in the browser on Windows.</li>
+          <li>Minecraft now shows as its own app with its own icon on Linux.</li>
+          <li>Fixed the missing launcher icon on Wayland.</li>
+        </ul>
+      </description>
+      <url>https://github.com/Leather-Client/version/releases/tag/v1.1.2</url>
+    </release>
+    <release version="1.1.1" date="2026-10-22">
+      <description>
+        <ul>
+          <li>Microsoft sign-in now works in the Flatpak build; tokens are stored in the app's own data directory, so the secrets portal permission is no longer required.</li>
+          <li>Accounts whose Microsoft session has expired are flagged in the account picker and settings, and cannot be launched until reconnected.</li>
+          <li>Added a refresh action on expired accounts that restarts Microsoft sign-in directly.</li>
+          <li>Dropdown menus are rendered in-app, fixing invisible or unstyled option lists on Linux.</li>
+          <li>Account deletion and offline-account entry now use in-app dialogs instead of system prompts.</li>
+          <li>Links open in the system browser, and the device-code dialog gained a copy action.</li>
+          <li>Fixed the launcher starting more than one sign-in request when clicked twice.</li>
+        </ul>
+      </description>
+      <url>https://github.com/Leather-Client/version/releases/tag/v1.1.1</url>
+    </release>
+    <release version="1.0.8" date="2026-10-11">
+      <description>
+        <ul>
+          <li>Added the Leather Network support-ticket inbox.</li>
+          <li>Improved support conversations and account-consent handling.</li>
+        </ul>
+      </description>
+      <url>https://github.com/Leather-Client/version/releases/tag/v1.0.8</url>
+    </release>
+  </releases>
+</component>
