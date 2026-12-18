@@ -2237,7 +2237,7 @@ mod launcher_import_tests {
             ("dawn-client.jar", Some("{\"id\":\"dawn\"}")), ("renamed.jar", Some("{\"id\":\"feather-client\"}"))] {
             let file = fs::File::create(source.join(name)).unwrap();
             let mut jar = zip::ZipWriter::new(file);
-            jar.start_file(if metadata.is_some() { "fabric.mod.json" } else { "META-INF/mods.toml" }, zip::write::FileOptions::default()).unwrap();
+            jar.start_file(if metadata.is_some() { "fabric.mod.json" } else { "META-INF/mods.toml" }, zip::write::SimpleFileOptions::default()).unwrap();
             jar.write_all(metadata.unwrap_or("").as_bytes()).unwrap();
             jar.finish().unwrap();
         }
@@ -2507,7 +2507,11 @@ pub async fn import_pack(
             zip::ZipArchive::new(zip_file).map_err(|e| format!("Failed to read zip: {}", e))?;
         for i in 0..zip_arch.len() {
             if let Ok(mut entry) = zip_arch.by_index(i) {
-                let name = entry.name().to_string();
+                let name = entry
+                    .name()
+                    .map_err(|e| format!("Failed to read zip entry name: {}", e))?
+                    .to_string();
+                let is_dir = name.ends_with('/');
                 let target_path = if name.starts_with("overrides/") {
                     Some(name.strip_prefix("overrides/").unwrap().to_string())
                 } else if name.starts_with("client-overrides/") {
@@ -2525,7 +2529,7 @@ pub async fn import_pack(
                     let Some(full_outpath) = safe_join(&dest_dir, &rel_path) else {
                         continue; // zip entry tried to escape the instance folder - skip it
                     };
-                    if entry.name().ends_with('/') {
+                    if is_dir {
                         fs::create_dir_all(&full_outpath).ok();
                     } else {
                         if let Some(p) = full_outpath.parent() {
@@ -4565,7 +4569,11 @@ pub async fn launch_game(
                                         if let Ok(mut archive) = zip::ZipArchive::new(file) {
                                             for i in 0..archive.len() {
                                                 if let Ok(mut entry) = archive.by_index(i) {
-                                                    if !entry.name().ends_with(&format!(
+                                                    let name = match entry.name() {
+                                                        Ok(n) => n,
+                                                        Err(_) => continue,
+                                                    };
+                                                    if !name.ends_with(&format!(
                                                         ".{}",
                                                         native_lib_extension()
                                                     )) {
@@ -6471,7 +6479,7 @@ pub fn export_ui_zip(snapshots_dir: &Path, out_zip: &Path) -> Result<usize, Stri
     use std::io::Write;
     let file = fs::File::create(out_zip).map_err(|e| format!("create zip: {e}"))?;
     let mut zw = zip::ZipWriter::new(file);
-    let opts = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     let mut count = 0usize;
     let entries = fs::read_dir(snapshots_dir).map_err(|e| format!("read snapshots dir: {e}"))?;
     for entry in entries.flatten() {

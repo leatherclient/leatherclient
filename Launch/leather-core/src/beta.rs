@@ -140,8 +140,8 @@ pub fn package_logs(ctx: &LogContext<'_>) -> Result<PackagedLogs, String> {
 }
 
 /// Logs are text, so deflate them; a support bundle stays small enough to attach.
-fn entry_options() -> zip::write::FileOptions {
-    zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated)
+fn entry_options() -> zip::write::SimpleFileOptions {
+    zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)
 }
 
 /// Whole file, or its tail if it is over `MAX_LOG_BYTES`, trimmed to a line boundary. Only the
@@ -239,7 +239,10 @@ pub fn install_bundle(bundle: &Path, mods_dir: &Path) -> Result<Vec<String>, Str
         if entry.is_dir() {
             continue;
         }
-        let name = entry.name().to_string();
+        let name = entry
+            .name()
+            .map_err(|e| format!("Failed to read bundle entry name: {}", e))?
+            .to_string();
         let lower = name.to_ascii_lowercase();
         if lower.contains("__macosx") || lower.ends_with(".ds_store") {
             continue;
@@ -337,7 +340,7 @@ mod tests {
         let bundle = dir.join("beta.tuff");
         let file = std::fs::File::create(&bundle).unwrap();
         let mut zip = zip::ZipWriter::new(file);
-        let opts = zip::write::FileOptions::default();
+        let opts = zip::write::SimpleFileOptions::default();
         zip.start_file("LeatherCompanion.jar", opts).unwrap();
         zip.write_all(b"PK\x03\x04companion").unwrap();
         zip.start_file("sub/LeatherBridge.jar", opts).unwrap();
@@ -394,7 +397,7 @@ mod tests {
         let zip = std::fs::File::open(&packed.path).unwrap();
         let mut archive = zip::ZipArchive::new(zip).unwrap();
         let names: Vec<String> = (0..archive.len())
-            .map(|i| archive.by_index(i).unwrap().name().to_string())
+            .map(|i| archive.by_index(i).unwrap().name().unwrap().to_string())
             .collect();
         for expected in [
             "summary.txt",

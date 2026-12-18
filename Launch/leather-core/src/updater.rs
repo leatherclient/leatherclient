@@ -221,7 +221,7 @@ fn apply(bytes: &[u8]) -> Result<(), String> {
     let mut installer: Option<PathBuf> = None;
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).map_err(|e| e.to_string())?;
-        let name = f.name().to_string();
+        let name = f.name().map_err(|e| e.to_string())?.to_string();
         if name.ends_with(".exe") || name.ends_with(".msi") {
             let mut buf = Vec::new();
             f.read_to_end(&mut buf).map_err(|e| e.to_string())?;

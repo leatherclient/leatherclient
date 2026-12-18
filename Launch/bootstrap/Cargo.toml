@@ -5,7 +5,7 @@ edition = "2021"
 description = "Tiny stub that fetches and runs the current Leather Client installer. Deliberately kept stable across releases."
 
 [dependencies]
-reqwest = { version = "0.11", default-features = false, features = ["blocking", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 sha2 = "0.10"
 
 [build-dependencies]
