@@ -289,9 +289,12 @@ pub fn save_json<T: Serialize>(path: &PathBuf, value: &T, what: &str) -> Result<
 }
 
 pub fn safe_component(value: &str, what: &str) -> Result<(), String> {
+    if value.is_empty() || value.ends_with('.') || value.ends_with(' ') {
+        return Err(format!("Invalid {}", what));
+    }
     let mut components = Path::new(value).components();
     match (components.next(), components.next()) {
-        (Some(Component::Normal(_)), None) if !value.is_empty() => Ok(()),
+        (Some(Component::Normal(_)), None) => Ok(()),
         _ => Err(format!("Invalid {}", what)),
     }
 }
@@ -393,6 +396,9 @@ mod security_tests {
         assert!(safe_component("file.jar", "filename").is_ok());
         assert!(safe_component("../file.jar", "filename").is_err());
         assert!(safe_component("folder/file.jar", "filename").is_err());
+        assert!(safe_component("..", "instance id").is_err());
+        assert!(safe_component(".. ", "instance id").is_err());
+        assert!(safe_component("name.", "instance id").is_err());
         assert!(validate_https_url("https://cdn.example/file.jar").is_ok());
         assert!(validate_https_url("http://cdn.example/file.jar").is_err());
         assert!(validate_https_url("https://user:pass@cdn.example/file.jar").is_err());
@@ -859,9 +865,13 @@ pub fn beta_package_logs(
             .into_iter()
             .find(|instance| instance.id == id)
     });
-    let instance_dir = instance
-        .as_ref()
-        .map(|instance| state.launcher_dir.join("instances").join(&instance.id));
+    let instance_dir = match instance.as_ref() {
+        Some(instance) => {
+            safe_component(&instance.id, "instance id")?;
+            Some(state.launcher_dir.join("instances").join(&instance.id))
+        }
+        None => None,
+    };
 
     let packed = beta::package_logs(&beta::LogContext {
         launcher_dir: &state.launcher_dir,
@@ -2105,6 +2115,7 @@ pub async fn create_instance(
 
     let unique_name = unique_instance_name(&config.instances, &name);
     let folder_name = sanitize_filename(&unique_name);
+    safe_component(&folder_name, "instance name")?;
 
     let instance = Instance {
         id: folder_name.clone(),
@@ -2342,12 +2353,12 @@ pub async fn delete_instance(
     state: State<'_, AppState>,
     instance_id: String,
 ) -> Result<String, String> {
+    let instance_dir = instance_dir(&state, &instance_id)?;
     let mut config = load_instances(&state.launcher_dir);
     config.instances.retain(|i| i.id != instance_id);
     save_instances(&state.launcher_dir, &config)?;
 
     // Delete instance directory off the main async thread pool
-    let instance_dir = state.launcher_dir.join("instances").join(&instance_id);
     if instance_dir.exists() {
         tokio::task::spawn_blocking(move || {
             fs::remove_dir_all(&instance_dir).ok();
@@ -2482,6 +2493,7 @@ pub async fn import_pack(
     let mut config = load_instances(&state.launcher_dir);
     let unique_name = unique_instance_name(&config.instances, &pack_name);
     let folder_name = sanitize_filename(&unique_name);
+    safe_component(&folder_name, "instance name")?;
 
     let instance = Instance {
         id: folder_name.clone(),
@@ -2580,8 +2592,11 @@ pub async fn install_modpack_from_modrinth(
     allow_untrusted: Option<bool>,
 ) -> Result<Instance, String> {
     let client = reqwest::Client::new();
-    let url = format!("https://api.modrinth.com/v2/project/{}/version", project_id);
-    let res = client.get(&url).send().await.map_err(|e| e.to_string())?;
+    let mut url = reqwest::Url::parse("https://api.modrinth.com").map_err(|e| e.to_string())?;
+    url.path_segments_mut()
+        .map_err(|_| "Invalid Modrinth API URL".to_string())?
+        .extend(["v2", "project", project_id.as_str(), "version"]);
+    let res = client.get(url).send().await.map_err(|e| e.to_string())?;
     let versions: serde_json::Value = res.json().await.map_err(|e| e.to_string())?;
 
     let first = versions
@@ -2595,13 +2610,25 @@ pub async fn install_modpack_from_modrinth(
     let download_url = file["url"]
         .as_str()
         .ok_or("No download URL for modpack file")?;
+    validate_https_url(download_url)?;
+    validate_mod_host(download_url)?;
     let filename = file["filename"].as_str().unwrap_or("modpack.mrpack");
+    safe_component(filename, "filename")?;
+    let expected_sha1 = file["hashes"]["sha1"]
+        .as_str()
+        .ok_or("Modpack file has no SHA-1 checksum")?;
 
-    let tmp_path = state.launcher_dir.join(filename);
-    download_file(&client, download_url, &tmp_path, None).await?;
+    let tmp_dir = state
+        .launcher_dir
+        .join("cache")
+        .join("modpack-downloads")
+        .join(uuid::Uuid::new_v4().to_string());
+    let tmp_path = tmp_dir.join(filename);
+    download_file(&client, download_url, &tmp_path, Some(expected_sha1)).await?;
 
     let inst_res = import_pack(state.clone(), tmp_path.to_string_lossy().to_string(), allow_untrusted).await;
     fs::remove_file(&tmp_path).ok();
+    fs::remove_dir(&tmp_dir).ok();
     inst_res
 }
 
@@ -3653,10 +3680,7 @@ pub async fn inject_companion_mod(
         });
     }
 
-    let mod_path = state
-        .launcher_dir
-        .join("instances")
-        .join(&instance_id)
+    let mod_path = instance_dir(&state, &instance_id)?
         .join("mods")
         .join("LeatherCompanion.jar");
 
