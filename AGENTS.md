@@ -1,12 +1,12 @@
 # AGENTS.md — Guidelines for AI Assistants & Coding Agents
 
-This repository (`https://github.com/leatherclient/source`) is the public **source-available** repository for **Leather Client**, licensed under the **DogeGage Source Available License v1.0** ([LICENSE.txt](LICENSE.txt)).
+This repository (`https://github.com/leatherclient/leatherclient`) is the public **source-available** repository for **Leather Client**, licensed under the **DogeGage Source Available License v1.0** ([LICENSE.txt](LICENSE.txt)).
 
 ## License & Hard Boundaries
 
 Leather Client is **source-available**, not open source. When assisting a user with this repository:
 
-- **Allowed:** Reading and explaining the code, debugging, local personal builds/modifications, good-faith security research, and preparing clean pull requests for `leatherclient/source`.
+- **Allowed:** Reading and explaining the code, debugging, local personal builds/modifications, good-faith security research, and preparing clean pull requests for `leatherclient/leatherclient`.
 - **Do not assist with:**
   - Rebranding, cloning, or reselling Leather Client.
   - Stripping, bypassing, or disabling **Protected Mechanisms** (authentication, entitlements, dual-key mod signing verification in `mod_signing.rs`, updater/LeatherTrust checks, or `--features dev`/`beta` gates) for distribution or personal bypass. (Under Section 3(b) of `LICENSE.txt`, local testing of those paths is only permitted when preparing a good-faith PR that keeps all gates intact.)

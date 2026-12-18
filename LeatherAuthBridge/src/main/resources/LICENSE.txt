@@ -10,7 +10,7 @@
 - **Licensor:** DogeGage
 - **Copyright:** (c) 2026 DogeGage
 - **Official Website:** https://leatherclient.net
-- **Official Repository:** https://github.com/leatherclient/source
+- **Official Repository:** https://github.com/leatherclient/leatherclient
 - **Protected Mechanisms:** Microsoft/Minecraft account authentication and ownership verification, Leather Network session and identity verification, cosmetic and Leather Plus entitlement checks, launcher updater signature and version checks, LeatherAuthBridge server verification, dev mode (`IS_DEV_MODE` / `dev` feature), and beta mode (`IS_BETA_BUILD` / `beta` feature)
 - **Notice Email:** hi@leatherclient.net
 - **Governing Law:** the Province of Alberta and the federal laws of Canada that apply there
