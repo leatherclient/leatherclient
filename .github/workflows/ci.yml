@@ -20,55 +20,16 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - name: Validate PR description & checklist
         uses: actions/github-script@v7
         with:
           script: |
-            const body = (context.payload.pull_request.body || '').replace(/\r\n/g, '\n');
-            const stripComments = s => s.replace(/<!--[\s\S]*?-->/g, '').trim();
-
-            function sectionText(heading) {
-              const re = new RegExp(`^##\\s+${heading}\\s*\\n([\\s\\S]*?)(?=^##\\s+|$)`, 'im');
-              const m = body.match(re);
-              return m ? stripComments(m[1]) : '';
-            }
-
-            const missing = [];
-
-            const what = sectionText('What does this PR do\\?');
-            if (what.length < 10) missing.push('Fill out **What does this PR do?** (at least a brief description).');
-
-            const tested = sectionText('How was it tested\\?');
-            if (tested.length < 5) missing.push('Fill out **How was it tested?**');
-
-            const noAi = /-\s*\[[xX]\]\s*No AI tools were used for this PR\./.test(body);
-            const yesAi = /-\s*\[[xX]\]\s*AI tools were used/.test(body);
-            if (!noAi && !yesAi) {
-              missing.push('Check one box under **AI Usage Disclosure (Required)**.');
-            } else if (noAi && yesAi) {
-              missing.push('Check only **one** box under **AI Usage Disclosure (Required)** (not both).');
-            } else if (yesAi) {
-              const aiSection = sectionText('AI Usage Disclosure \\(Required\\)')
-                .split('\n')
-                .filter(l => !/^\s*-\s*\[[ xX]\]/.test(l))
-                .join('\n')
-                .trim();
-              if (aiSection.length < 10) {
-                missing.push('Describe which frontier model/tool you used and what files/functions it touched under **AI Usage Disclosure**.');
-              }
-            }
-
-            const requiredChecks = [
-              ['I read, understand, and tested my changes locally.', /-\s*\[[xX]\]\s*I read, understand, and tested my changes locally\./],
-              ['All Protected Mechanisms remain intact.', /-\s*\[[xX]\]\s*All Protected Mechanisms/],
-              ['Contribution submitted under Section 7 of LICENSE.txt.', /-\s*\[[xX]\]\s*I agree that my contribution is submitted under Section 7/],
-            ];
-            for (const [label, re] of requiredChecks) {
-              if (!re.test(body)) missing.push(`Check: **${label}**`);
-            }
-
+            const { checkPullRequest, explain } = require('./.github/scripts/pr-checklist.js');
+            const missing = checkPullRequest(context.payload.pull_request.body || '');
             if (missing.length > 0) {
-              core.setFailed('PR form incomplete:\n- ' + missing.join('\n- '));
+              core.setFailed(explain(missing));
             } else {
               core.info('PR form and checklist complete.');
             }

@@ -1,91 +1,75 @@
 name: PR Checklist Bot
 
-# Uses pull_request_target ONLY to read the PR description text and post a bot comment on fork PRs.
-# NEVER checks out or executes untrusted PR code.
+# Runs after the CI workflow from the trusted default branch, so it can comment on fork PRs
+# without using pull_request_target (which GitHub blocks by default on public repos).
 on:
-  pull_request_target:
-    types: [opened, edited, reopened]
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
 
 permissions:
+  contents: read
+  issues: write
   pull-requests: write
 
 jobs:
   comment:
-    name: Post / Update Checklist Status
+    name: Post / Update Checklist Comment
+    if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - name: Check PR form and comment
         uses: actions/github-script@v7
         with:
           script: |
-            const pr = context.payload.pull_request;
-            const body = (pr.body || '').replace(/\r\n/g, '\n');
-            const stripComments = s => s.replace(/<!--[\s\S]*?-->/g, '').trim();
+            const { checkPullRequest, explain } = require('./.github/scripts/pr-checklist.js');
+            const run = context.payload.workflow_run;
 
-            function sectionText(heading) {
-              const re = new RegExp(`^##\\s+${heading}\\s*\\n([\\s\\S]*?)(?=^##\\s+|$)`, 'im');
-              const m = body.match(re);
-              return m ? stripComments(m[1]) : '';
+            let prNumber = run.pull_requests && run.pull_requests[0] && run.pull_requests[0].number;
+            if (!prNumber) {
+              const assoc = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                commit_sha: run.head_sha,
+              });
+              prNumber = assoc.data.find(p => p.state === 'open')?.number;
             }
+            if (!prNumber) return;
 
-            const missing = [];
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: prNumber,
+            });
+            if (pr.state !== 'open') return;
 
-            const what = sectionText('What does this PR do\\?');
-            if (what.length < 10) missing.push('Fill out **What does this PR do?**');
-
-            const tested = sectionText('How was it tested\\?');
-            if (tested.length < 5) missing.push('Fill out **How was it tested?**');
-
-            const noAi = /-\s*\[[xX]\]\s*No AI tools were used for this PR\./.test(body);
-            const yesAi = /-\s*\[[xX]\]\s*AI tools were used/.test(body);
-            if (!noAi && !yesAi) {
-              missing.push('Check one box under **AI Usage Disclosure (Required)**.');
-            } else if (noAi && yesAi) {
-              missing.push('Check only **one** box under **AI Usage Disclosure (Required)**.');
-            } else if (yesAi) {
-              const aiSection = sectionText('AI Usage Disclosure \\(Required\\)')
-                .split('\n')
-                .filter(l => !/^\s*-\s*\[[ xX]\]/.test(l))
-                .join('\n')
-                .trim();
-              if (aiSection.length < 10) {
-                missing.push('List which frontier model/tool you used and what files/functions it touched under **AI Usage Disclosure**.');
-              }
-            }
-
-            const requiredChecks = [
-              ['I read, understand, and tested my changes locally.', /-\s*\[[xX]\]\s*I read, understand, and tested my changes locally\./],
-              ['All Protected Mechanisms remain intact.', /-\s*\[[xX]\]\s*All Protected Mechanisms/],
-              ['Contribution submitted under Section 7 of LICENSE.txt.', /-\s*\[[xX]\]\s*I agree that my contribution is submitted under Section 7/],
-            ];
-            for (const [label, re] of requiredChecks) {
-              if (!re.test(body)) missing.push(`Check: **${label}**`);
-            }
-
+            const missing = checkPullRequest(pr.body || '');
             const marker = '<!-- leather-pr-checklist-bot -->';
-            const message = missing.length > 0
-              ? `${marker}\nThanks for opening a PR! Before this can be reviewed, please update your PR description to complete the required items:\n\n${missing.map(m => `- [ ] ${m}`).join('\n')}\n\nSee \`CONTRIBUTING.md\` for our contribution rules and AI standards. This comment will update automatically once you edit the PR description.`
-              : `${marker}\nAll PR form fields, AI disclosure, and Section 7 checklist items are complete. Ready for review!`;
+            const message = `${marker}\n${explain(missing)}`;
 
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: pr.number,
+              issue_number: prNumber,
             });
             const existing = comments.find(c => (c.body || '').includes(marker));
 
             if (existing) {
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: existing.id,
-                body: message,
-              });
+              if (existing.body !== message) {
+                await github.rest.issues.updateComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: existing.id,
+                  body: message,
+                });
+              }
             } else if (missing.length > 0) {
               await github.rest.issues.createComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                issue_number: pr.number,
+                issue_number: prNumber,
                 body: message,
               });
             }
