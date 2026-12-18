@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths:
       - 'Launch/**'
+      - 'companion/**'
+      - 'LeatherAuthBridge/**'
       - '.github/workflows/ci.yml'
 
 permissions:
@@ -70,6 +72,36 @@ jobs:
             } else {
               core.info('PR form and checklist complete.');
             }
+
+  java-check:
+    name: Java Build & Tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
+      - name: Build LeatherBridge (1.21.1)
+        working-directory: companion/1.21.1/LeatherBridge
+        run: gradle build --no-daemon
+
+      - name: Build LeatherCompanion (1.21.1)
+        working-directory: companion/1.21.1/LeatherCompanion
+        run: |
+          cp ../LeatherBridge/build/libs/LeatherBridge.jar libs/LeatherBridge.jar
+          gradle build --no-daemon
+
+      - name: Build LeatherAuthBridge
+        working-directory: LeatherAuthBridge
+        run: gradle build --no-daemon
 
   rust-check:
     name: Rust Build & Tests

@@ -42,7 +42,7 @@ cargo check --locked --workspace
 
 # Companion mod (1.21.x, JDK 21)
 cd companion/1.21.1/LeatherCompanion
-./gradlew build
+gradle build   # Windows: gradlew.bat build
 ```
 
 ## Code Style & PR Hygiene

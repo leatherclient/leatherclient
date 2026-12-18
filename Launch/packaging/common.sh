@@ -15,6 +15,7 @@ stage_resources() {
   local dest=$1 f
   mkdir -p "$dest/assets/mods" "$dest/assets/backround"
   cp "$REPO/LICENSE.txt" "$dest/LICENSE.txt"
+  cp "$REPO/THIRD_PARTY_NOTICES.md" "$dest/THIRD_PARTY_NOTICES.md"
   for f in \
     1.8.9/LeatherCompanion.jar \
     1.21.1/LeatherCompanion.jar \

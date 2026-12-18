@@ -32,8 +32,8 @@ dependencies {
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 
 	// LeatherBridge - runtime compat shims for Mojang/Yarn APIs. Compiled against only;
-	// not bundled in (jar-in-jar) since it ships as its own separate mod jar. Rebuild it via
-	// LeatherBridge/build.bat and drop the output into libs/ when it changes.
+	// not bundled in (jar-in-jar) since it ships as its own separate mod jar. Build it with
+	// Gradle and drop the output into libs/ when it changes.
 	compileOnly files("libs/LeatherBridge.jar")
 
 	// NanoVG - GPU vector UI rendering (how OneConfig/OneClient draws its UI). MC ships LWJGL
@@ -77,6 +77,7 @@ java {
 }
 
 jar {
+	from("../../../THIRD_PARTY_NOTICES.md")
 	from("LICENSE") {
 		rename { "${it}_${project.base.archivesName.get()}"}
 	}

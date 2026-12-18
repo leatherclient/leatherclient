@@ -28,7 +28,7 @@ Requires **JDK 21** and **Gradle 8.8** (or `gradlew.bat` on Windows):
 
 ```bash
 cd companion/1.21.1/LeatherCompanion
-./gradlew build
+gradle build   # Windows: gradlew.bat build
 ```
 
 Output jar: `companion/1.21.1/LeatherCompanion/build/libs/LeatherCompanion.jar`. Install it alongside `LeatherBridge.jar` in a local instance's `mods/` folder to test. (For Minecraft 26.x, build from `companion/26.x/LeatherCompanion` with JDK 25.)

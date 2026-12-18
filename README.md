@@ -41,7 +41,7 @@ Requires **JDK 21** and **Gradle 8.8** for 1.21.x (or **JDK 25** for 26.x):
 
 ```bash
 cd companion/1.21.1/LeatherCompanion
-./gradlew build
+gradle build   # Windows: gradlew.bat build
 ```
 
 Note: 1.8.9 companion builds from source are currently broken; see [COMPANION.md](companion/1.21.1/LeatherCompanion/COMPANION.md) for details.
@@ -53,7 +53,7 @@ Leather Client is **source-available**, not open source. Under the [DogeGage Sou
 - You **may** read the code, learn from it, build and modify it for your own private local use, fork it on GitHub, and open pull requests.
 - You **may not** redistribute compiled binaries, rebrand or resell it, publish standalone re-uploads, or bypass Protected Mechanisms (authentication, entitlements, updater/signing checks, or dev/beta gates).
 
-See [LICENSE.txt](LICENSE.txt) for the full terms.
+See [LICENSE.txt](LICENSE.txt) for the full terms. Third-party components and their license texts are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Security
 

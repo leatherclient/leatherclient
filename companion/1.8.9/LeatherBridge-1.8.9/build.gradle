@@ -22,8 +22,7 @@ jar {
 			'Implementation-Title': 'Leather Bridge (1.8.9)',
 			'Implementation-Vendor': 'Leather Client (leatherclient.net)',
 			'Leather-License': 'DogeGage Source Available License v1.0 - see LICENSE.txt',
-			'Leather-Notice': 'Leather Client - DogeGage Source Available License v1.0. See LICENSE.txt.', decompiling, deobfuscating, remapping, '
-				'repackaging or recreating this software is prohibited without written permission from the ' +
+			'Leather-Notice': 'Leather Client - DogeGage Source Available License v1.0. See LICENSE.txt.'
 		)
 	}
 }

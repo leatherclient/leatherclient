@@ -607,6 +607,7 @@ Section Install
   ; The old Tauri build also shipped a linux\ folder of desktop metadata; nothing reads it on Windows.
   RMDir /r "$INSTDIR\linux"
   File /a "/oname=LICENSE.txt" "${SRCDIR}\LICENSE.txt"
+  File /a "/oname=THIRD_PARTY_NOTICES.md" "${SRCDIR}\THIRD_PARTY_NOTICES.md"
   File /a /r "${SRCDIR}\assets"
 
   ; Copy external binaries
@@ -727,6 +728,7 @@ Section Uninstall
 
   ; Delete resources
   Delete "$INSTDIR\LICENSE.txt"
+  Delete "$INSTDIR\THIRD_PARTY_NOTICES.md"
   RMDir /r /REBOOTOK "$INSTDIR\assets"
   RMDir /r /REBOOTOK "$INSTDIR\linux"
 

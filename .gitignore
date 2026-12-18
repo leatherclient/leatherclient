@@ -25,6 +25,8 @@ out/
 
 # logs / os cruft
 *.log
+*.log.gz
+logs/
 .DS_Store
 Thumbs.db
 

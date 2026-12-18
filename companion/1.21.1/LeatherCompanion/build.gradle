@@ -37,8 +37,8 @@ dependencies {
 	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 
 	// LeatherBridge - runtime compat shims for Mojang/Yarn APIs. Compiled against only;
-	// not bundled in (jar-in-jar) since it ships as its own separate mod jar. Rebuild it via
-	// LeatherBridge/build.bat and drop the output into libs/ when it changes.
+	// not bundled in (jar-in-jar) since it ships as its own separate mod jar. Build it with
+	// Gradle and drop the output into libs/ when it changes.
 	modCompileOnly files("libs/LeatherBridge.jar")
 
 	// NanoVG - GPU vector UI rendering (how OneConfig/OneClient draws its UI). MC ships LWJGL
@@ -80,6 +80,7 @@ java {
 }
 
 jar {
+	from("../../../THIRD_PARTY_NOTICES.md")
 	from("LICENSE") {
 		rename { "${it}_${project.base.archivesName.get()}"}
 	}
@@ -90,8 +91,7 @@ jar {
 			'Implementation-Title': 'Leather Companion',
 			'Implementation-Vendor': 'Leather Client (leatherclient.net)',
 			'Leather-License': 'DogeGage Source Available License v1.0 - see LICENSE.txt',
-			'Leather-Notice': 'Leather Client - DogeGage Source Available License v1.0. See LICENSE.txt.', decompiling, deobfuscating, remapping, '
-				'repackaging or recreating this software is prohibited without written permission from the ' +
+			'Leather-Notice': 'Leather Client - DogeGage Source Available License v1.0. See LICENSE.txt.'
 		)
 	}
 }

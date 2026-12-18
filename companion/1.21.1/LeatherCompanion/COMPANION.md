@@ -12,11 +12,11 @@ LeatherCompanion shares one codebase and uses a bridge jar (`LeatherBridge`) so 
 
 ## Building (1.21.1)
 
-Requires **JDK 21** and **Gradle 8.8** (or `./gradlew` on Windows via `gradlew.bat`):
+Requires **JDK 21** and **Gradle 8.8** (or `gradlew.bat` on Windows):
 
 ```bash
 cd LeatherCompanion
-./gradlew build
+gradle build   # Windows: gradlew.bat build
 ```
 
 Output jar: `LeatherCompanion/build/libs/LeatherCompanion.jar`.
