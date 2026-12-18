@@ -26,6 +26,12 @@ jobs:
           script: |
             const body = (context.payload.pull_request.body || '').replace(/\r\n/g, '\n');
             const stripComments = s => s.replace(/<!--[\s\S]*?-->/g, '').trim();
+            const stripPlaceholders = s => s
+              .split('\n')
+              .map(l => l.replace(/<[^>]*>/g, '').trim())
+              .filter(Boolean)
+              .join('\n')
+              .trim();
 
             function sectionText(heading) {
               const re = new RegExp(`^##\\s+${heading}\\s*\\n([\\s\\S]*?)(?=^##\\s+|$)`, 'im');
@@ -35,11 +41,11 @@ jobs:
 
             const missing = [];
 
-            const what = sectionText('What does this PR do\\?');
-            if (what.length < 10) missing.push('Fill out **What does this PR do?** (at least a brief description).');
+            const what = stripPlaceholders(sectionText('What does this PR do\\?'));
+            if (what.length < 10) missing.push('Fill out **What does this PR do?** (replace the placeholder with a short description).');
 
-            const tested = sectionText('How was it tested\\?');
-            if (tested.length < 5) missing.push('Fill out **How was it tested?**');
+            const tested = stripPlaceholders(sectionText('How was it tested\\?'));
+            if (tested.length < 5) missing.push('Fill out **How was it tested?** (replace the placeholder with OS, version, and steps).');
 
             const noAi = /-\s*\[[xX]\]\s*No AI tools were used for this PR\./.test(body);
             const yesAi = /-\s*\[[xX]\]\s*AI tools were used/.test(body);
@@ -48,12 +54,11 @@ jobs:
             } else if (noAi && yesAi) {
               missing.push('Check only **one** box under **AI Usage Disclosure (Required)** (not both).');
             } else if (yesAi) {
-              const aiSection = sectionText('AI Usage Disclosure \\(Required\\)')
+              const aiSection = stripPlaceholders(sectionText('AI Usage Disclosure \\(Required\\)')
                 .split('\n')
                 .filter(l => !/^\s*-\s*\[[ xX]\]/.test(l))
-                .join('\n')
-                .trim();
-              if (aiSection.length < 10) {
+                .join('\n'));
+              if (aiSection.length < 5) {
                 missing.push('Describe which frontier model/tool you used and what files/functions it touched under **AI Usage Disclosure**.');
               }
             }
