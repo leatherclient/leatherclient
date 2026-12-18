@@ -15,25 +15,6 @@ permissions:
   contents: read
 
 jobs:
-  pr-checklist:
-    name: PR Form & Checklist
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Validate PR description & checklist
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const { checkPullRequest, explain } = require('./.github/scripts/pr-checklist.js');
-            const missing = checkPullRequest(context.payload.pull_request.body || '');
-            if (missing.length > 0) {
-              core.setFailed(explain(missing));
-            } else {
-              core.info('PR form and checklist complete.');
-            }
-
   java-check:
     name: Java Build & Tests
     runs-on: ubuntu-22.04

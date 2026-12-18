@@ -4,7 +4,7 @@ name: PR Checklist Bot
 # without using pull_request_target (which GitHub blocks by default on public repos).
 on:
   workflow_run:
-    workflows: ["CI"]
+    workflows: ["PR Checklist"]
     types: [completed]
 
 permissions:
