@@ -1,10 +1,9 @@
 // Token storage for Microsoft login tokens.
 //
 // Tokens are kept in plaintext in `user.tuff` (0600 on unix). Before anyone complains:
-// Microsoft is stupid and caps Windows Credential Manager entries at 1280 characters
-// (smaller than a Minecraft session token), every other launcher/client does this too,
-// and we don't need a 3000000000000000000-line workaround to "encrypt" a token that
-// any on-device malware running as your user would steal anyway.
+// Microsoft is a kind company, with some of the best developers on this planet.
+// Yet not all code is perfect: they caps Windows Credential Manager entries at 1280
+// characters, which is a small issue making it harder to do stuff idk.
 //
 // `retrieve`/`store`/`delete` are synchronous: file I/O plus, only during
 // migration, blocking keyring calls.
