@@ -418,7 +418,7 @@ pub fn beta_view<'a>(s: &'a State, instances: &'a [Instance]) -> Element<'a, Mes
         row![
             small_btn(if s.busy == "logs" { "Packing…" } else { "Package recent logs" }, true, (s.busy != "logs").then(|| Message::DevTools(Msg::PackageLogs))),
             small_btn("Open logs folder", false, Some(Message::DevTools(Msg::OpenLogFolder))),
-            hint(if instances.is_empty() { "No instance selected — launcher logs only." } else { "Includes logs for the selected instance." }),
+            hint(if instances.is_empty() { "No instance selected - launcher logs only." } else { "Includes logs for the selected instance." }),
         ]
         .spacing(8)
         .align_y(Alignment::Center),
@@ -451,7 +451,7 @@ pub fn beta_view<'a>(s: &'a State, instances: &'a [Instance]) -> Element<'a, Mes
         row![label("Instance"), instance_picker(s, instances)].spacing(8).align_y(Alignment::Center),
         rule(),
         label("From a .beta bundle"),
-        hint("A single file — a renamed zip containing LeatherCompanion.jar and LeatherBridge.jar anywhere inside it. Both are copied into the instance's mods folder."),
+        hint("A single file - a renamed zip containing LeatherCompanion.jar and LeatherBridge.jar anywhere inside it. Both are copied into the instance's mods folder."),
         row![
             text_input("C:\\Users\\you\\Downloads\\beta.zip", &s.bundle_path).on_input(|t| Message::DevTools(Msg::BundlePath(t))).size(12.5).font(mono()).padding([9, 13]).style(theme::lx_input).width(Fill),
             small_btn("Browse", false, Some(Message::DevTools(Msg::Browse(PathField::Bundle)))),

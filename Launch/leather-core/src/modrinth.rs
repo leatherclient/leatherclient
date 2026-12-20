@@ -208,6 +208,8 @@ struct HashVersion {
 struct ProjectTitle {
     id: String,
     title: String,
+    #[serde(default)]
+    icon_url: Option<String>,
 }
 
 async fn post_json<T: serde::de::DeserializeOwned>(url: &str, body: serde_json::Value) -> Result<T, String> {
@@ -222,6 +224,39 @@ async fn post_json<T: serde::de::DeserializeOwned>(url: &str, body: serde_json::
         return Err(format!("Modrinth returned {}", res.status().as_u16()));
     }
     res.json().await.map_err(|e| e.to_string())
+}
+
+async fn projects_by_ids(ids: &[&str]) -> Vec<ProjectTitle> {
+    let res = reqwest::Client::new()
+        .get(format!("https://api.modrinth.com/v2/projects?ids={}", encode(&serde_json::to_string(ids).unwrap_or_default())))
+        .header("User-Agent", "LeatherClient-Launcher")
+        .send()
+        .await;
+    match res {
+        Ok(r) if r.status().is_success() => r.json().await.unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+/// Modrinth icon URL per file hash, for packs that ship no icon of their own.
+pub async fn icon_urls_by_hash(hashes: &[String]) -> HashMap<String, String> {
+    if hashes.is_empty() {
+        return HashMap::new();
+    }
+    let list: Vec<&str> = hashes.iter().map(String::as_str).collect();
+    let Ok(versions) = post_json::<HashMap<String, HashVersion>>(
+        "https://api.modrinth.com/v2/version_files",
+        serde_json::json!({ "hashes": list, "algorithm": "sha1" }),
+    )
+    .await
+    else {
+        return HashMap::new();
+    };
+    let mut ids: Vec<&str> = versions.values().map(|v| v.project_id.as_str()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let icons: HashMap<String, String> = projects_by_ids(&ids).await.into_iter().filter_map(|p| Some((p.id, p.icon_url?))).collect();
+    versions.into_iter().filter_map(|(hash, v)| icons.get(&v.project_id).map(|u| (hash, u.clone()))).collect()
 }
 
 /// Matches installed jars to Modrinth by SHA-1 (exact, no name guessing) and returns the ones with a
@@ -244,15 +279,7 @@ pub async fn find_updates(files: &[(String, String)], game_version: &str, loader
     let mut ids: Vec<&str> = latest.values().map(|v| v.project_id.as_str()).collect();
     ids.sort_unstable();
     ids.dedup();
-    let titles: HashMap<String, String> = match reqwest::Client::new()
-        .get(format!("https://api.modrinth.com/v2/projects?ids={}", encode(&serde_json::to_string(&ids).unwrap_or_default())))
-        .header("User-Agent", "LeatherClient-Launcher")
-        .send()
-        .await
-    {
-        Ok(r) => r.json::<Vec<ProjectTitle>>().await.unwrap_or_default().into_iter().map(|p| (p.id, p.title)).collect(),
-        Err(_) => HashMap::new(),
-    };
+    let titles: HashMap<String, String> = projects_by_ids(&ids).await.into_iter().map(|p| (p.id, p.title)).collect();
 
     let mut updates: Vec<ModUpdate> = files
         .iter()

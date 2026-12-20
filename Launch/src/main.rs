@@ -359,6 +359,7 @@ impl Launcher {
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::TabSelected(tab) => {
+                self.managers.remove(&self.main_id);
                 self.tab = tab;
                 if tab == Tab::News && matches!(self.news, news::Status::Idle) {
                     return self.refresh_news();
@@ -850,6 +851,7 @@ impl Launcher {
             // Instance Manager window: comes with the multi-window port.
             Message::ManageInstance(id) => return self.open_manager(id, false),
             Message::OpenAccounts => {
+                self.managers.remove(&self.main_id);
                 self.tab = Tab::Settings;
                 self.settings_tab = settings::SubTab::Accounts;
                 return self.load_accounts();
@@ -1928,24 +1930,24 @@ impl Launcher {
     }
 
     fn open_manager(&mut self, instance_id: String, autolaunch: bool) -> Task<Message> {
-        if let Some((wid, _)) = self.managers.iter().find(|(_, m)| m.instance_id == instance_id) {
-            let wid = *wid;
-            let focus = iced::window::gain_focus(wid);
-            return if autolaunch { Task::batch([focus, self.update_manager(wid, manager::Msg::Launch)]) } else { focus };
+        let wid = self.main_id;
+        if let Some(m) = self.managers.get(&wid) {
+            if m.instance_id == instance_id {
+                return if autolaunch { self.update_manager(wid, manager::Msg::Launch) } else { Task::none() };
+            }
         }
-        let (wid, open) = iced::window::open(window_settings(Size::new(940.0, 620.0), Size::new(780.0, 500.0)));
         let mut st = manager::State::new(wid, instance_id.clone());
         st.logs = leather_core::get_console_logs(State(&self.state), instance_id);
         st.running = leather_core::get_game_status(State(&self.state)).unwrap_or(false);
         self.managers.insert(wid, st);
-        let mut tasks = vec![open.map(Message::ManagerOpened)];
         for k in [manager::Kind::Mods, manager::Kind::ResourcePacks, manager::Kind::Shaders] {
             self.refresh_files(wid, k);
         }
         if autolaunch {
-            tasks.push(self.update_manager(wid, manager::Msg::Launch));
+            self.update_manager(wid, manager::Msg::Launch)
+        } else {
+            Task::none()
         }
-        Task::batch(tasks)
     }
 
     fn refresh_files(&mut self, wid: iced::window::Id, k: manager::Kind) {
@@ -1989,6 +1991,10 @@ impl Launcher {
 
     fn update_manager(&mut self, wid: iced::window::Id, msg: manager::Msg) -> Task<Message> {
         use manager::Msg::*;
+        if matches!(msg, Close) {
+            self.managers.remove(&wid);
+            return if wid == self.main_id { Task::none() } else { iced::window::close(wid) };
+        }
         let state = self.state.clone();
         let Some(m) = self.managers.get_mut(&wid) else { return Task::none() };
         let inst_id = m.instance_id.clone();
@@ -2066,13 +2072,6 @@ impl Launcher {
             OpenLogFolder => {
                 if let Err(e) = leather_core::open_launcher_log_folder() {
                     m.error = Some(format!("Could not open the log folder: {e}"));
-                }
-            }
-            ChangeLoader(l) => {
-                if let Err(e) = leather_core::update_instance(State(&state), inst_id, None, Some(l.to_string())) {
-                    m.error = Some(e);
-                } else {
-                    self.instances = leather_core::load_instances(&self.launcher_dir).instances;
                 }
             }
             Select(k, name) => m.files_mut(k).selected = Some(name),
@@ -2263,17 +2262,29 @@ impl Launcher {
                 });
                 self.refresh_files(wid, manager::Kind::Mods);
             }
-            DismissNotice => m.notice = None,
-            DismissError => m.error = None,
-            ModMeta(list) => m.mods.meta.extend(list),
+            Meta(k, list) => m.files_mut(k).meta.extend(list),
+            Close => {}
         }
-        // Any newly listed mod jars get their name / version / icon read in the background.
+        // Newly listed files get their name / version / icon read in the background.
         match self.managers.get_mut(&wid) {
-            Some(m) if m.tab == manager::Tab::Mods => {
-                let id = m.instance_id.clone();
-                mod_meta_task(&self.state, &id, &mut m.mods).map(move |list| Message::Manager(wid, ModMeta(list)))
-            }
-            _ => Task::none(),
+            Some(m) => match m.tab {
+                manager::Tab::Mods => {
+                    let id = m.instance_id.clone();
+                    mod_meta_task(&self.state, &id, &mut m.mods).map(move |list| Message::Manager(wid, Meta(manager::Kind::Mods, list)))
+                }
+                manager::Tab::ResourcePacks => {
+                    let id = m.instance_id.clone();
+                    pack_meta_task(&self.state, &id, manager::Kind::ResourcePacks, &mut m.packs)
+                        .map(move |list| Message::Manager(wid, Meta(manager::Kind::ResourcePacks, list)))
+                }
+                manager::Tab::Shaders => {
+                    let id = m.instance_id.clone();
+                    pack_meta_task(&self.state, &id, manager::Kind::Shaders, &mut m.shaders)
+                        .map(move |list| Message::Manager(wid, Meta(manager::Kind::Shaders, list)))
+                }
+                _ => Task::none(),
+            },
+            None => Task::none(),
         }
     }
 
@@ -2428,7 +2439,7 @@ impl Launcher {
                 match res {
                     Ok((handle, path, passed, total, ms)) => {
                         d.diag_sheet = Some((handle, path.clone(), passed, total, ms));
-                        say(&mut self.devtools, &mut self.logs, "Dev", format!("Asset diagnostics: {passed}/{total} passed ({ms} ms) — {path}"), passed == total);
+                        say(&mut self.devtools, &mut self.logs, "Dev", format!("Asset diagnostics: {passed}/{total} passed ({ms} ms) - {path}"), passed == total);
                     }
                     Err(e) => say(&mut self.devtools, &mut self.logs, "Dev", format!("Asset diagnostics failed: {e}"), false),
                 }
@@ -2516,7 +2527,7 @@ impl Launcher {
                     ("network", "net_info", "NETWORK: INFO"),
                     ("network", "news", "NEWS"),
                     ("manager", "im_logs", "IM: MINECRAFT LOG"),
-                    ("manager", "im_version", "IM: VERSION"),
+                    ("manager", "im_overview", "IM: OVERVIEW"),
                     ("manager", "im_mods", "IM: MODS (INSTALLED)"),
                     ("manager", "im_mods_browse", "IM: MODS (BROWSE)"),
                     ("manager", "im_resourcepacks", "IM: RESOURCE PACKS"),
@@ -2817,7 +2828,7 @@ impl Launcher {
         match step {
             0 => {
                 self.tab = Tab::Play;
-                self.notice = Some("Sample notice popup — verify padding, wrapping, icon alignment and button styling.".into());
+                self.notice = Some("Sample notice popup - verify padding, wrapping, icon alignment and button styling.".into());
             }
             1 | 2 => {
                 self.tab = Tab::Play;
@@ -2946,7 +2957,7 @@ impl Launcher {
         m.shaders.browsing = false;
         match im_step {
             0 => m.tab = manager::Tab::Logs,
-            1 => m.tab = manager::Tab::Version,
+            1 => m.tab = manager::Tab::Overview,
             2 => m.tab = manager::Tab::Mods,
             3 => {
                 m.tab = manager::Tab::Mods;
@@ -3390,7 +3401,7 @@ impl Launcher {
                                 Ok("mods") => manager::Tab::Mods,
                                 Ok("resourcepacks") => manager::Tab::ResourcePacks,
                                 Ok("shaders") => manager::Tab::Shaders,
-                                _ => manager::Tab::Version,
+                                _ => manager::Tab::Overview,
                             };
                             let t2 = launcher.update_manager(wid, manager::Msg::Tab(tab));
                             let t3 = if std::env::var_os("LEATHER_MBROWSE").is_some() {
@@ -3543,6 +3554,7 @@ impl Launcher {
                     return iced::window::minimize(self.main_id, true);
                 }
                 if !running {
+                    self.instances = leather_core::load_instances(&self.launcher_dir).instances;
                     self.logs.push("Game closed.".into());
                     let _ = leather_core::update_discord_rpc(State(&self.state), "Idle".into(), "Browsing launcher".into());
                     let restore = if hide { iced::window::minimize(self.main_id, false) } else { Task::none() };
@@ -3622,7 +3634,7 @@ impl Launcher {
             return "Leather Client".into();
         }
         match self.managers.get(&id).and_then(|m| self.instances.iter().find(|i| i.id == m.instance_id)) {
-            Some(i) => format!("Instance Manager — {}", i.name),
+            Some(i) => format!("Instance Manager - {}", i.name),
             None => "Instance Manager".into(),
         }
     }
@@ -3644,48 +3656,50 @@ impl Launcher {
                 None => container(text("")).into(),
             };
         }
-        let sidebar = shell::sidebar(self.tab, self.dev, self.beta, self.prefs.mods_page_enabled);
-
-        let body: Element<'_, Message> = match self.tab {
-            Tab::Play => play::view(play::View {
-                instances: &self.instances,
-                selected: self.selected.as_ref().and_then(|id| self.instances.iter().find(|i| &i.id == id)),
-                state: self.launch_state,
-                progress: self.progress,
-                dropdown_open: self.dropdown_open,
-                background: self.background.as_ref(),
-            }),
-            Tab::Dev => devtools::dev_view(&self.devtools, &self.instances),
-            Tab::Beta => devtools::beta_view(&self.devtools, &self.instances),
-            Tab::Network => network::view(&self.net, self.active_account()),
-            Tab::Mods => mods::view(&self.mods, &self.instances),
-            Tab::Screenshots => screenshots::view(&self.shots, &self.instances),
-            Tab::GameConfig => config::view(&self.config, &self.instances),
-            Tab::Settings => settings::view(settings::View {
-                sub: self.settings_tab,
-                accounts: &self.accounts,
-                active: self.active_account.as_deref(),
-                selected: self.selected_account.as_deref(),
-                avatars: &self.account_avatars,
-                polling_msa: self.msa_handle.is_some(),
-                prefs: &self.prefs,
-                saved: self.saved,
-                log_text: &self.log_text,
-                log_path: &self.log_path,
-                launcher_dir: self.launcher_dir.to_str().unwrap_or(""),
-                updates: &self.updates,
-                gpu_available: leather_core::gpu_rendering_available(),
-                gpu_error: &self.gpu_error,
-            }),
-            Tab::News => news::view(&self.news),
-            Tab::Instances => instances::view(instances::View {
-                instances: &self.instances,
-                selected: self.selected.as_deref(),
-                hovered: self.hovered_instance.as_deref(),
-                search: &self.instance_search,
-                sort: self.instance_sort,
-                renaming: self.renaming.as_ref().map(|(i, t)| (i.as_str(), t.as_str())),
-            }),
+        let manager_open = self.managers.contains_key(&self.main_id);
+        let body: Element<'_, Message> = match self.managers.get(&self.main_id) {
+            Some(m) => manager::view(m, self.instances.iter().find(|i| i.id == m.instance_id)),
+            None => match self.tab {
+                Tab::Play => play::view(play::View {
+                    instances: &self.instances,
+                    selected: self.selected.as_ref().and_then(|id| self.instances.iter().find(|i| &i.id == id)),
+                    state: self.launch_state,
+                    progress: self.progress,
+                    dropdown_open: self.dropdown_open,
+                    background: self.background.as_ref(),
+                }),
+                Tab::Dev => devtools::dev_view(&self.devtools, &self.instances),
+                Tab::Beta => devtools::beta_view(&self.devtools, &self.instances),
+                Tab::Network => network::view(&self.net, self.active_account()),
+                Tab::Mods => mods::view(&self.mods, &self.instances),
+                Tab::Screenshots => screenshots::view(&self.shots, &self.instances),
+                Tab::GameConfig => config::view(&self.config, &self.instances),
+                Tab::Settings => settings::view(settings::View {
+                    sub: self.settings_tab,
+                    accounts: &self.accounts,
+                    active: self.active_account.as_deref(),
+                    selected: self.selected_account.as_deref(),
+                    avatars: &self.account_avatars,
+                    polling_msa: self.msa_handle.is_some(),
+                    prefs: &self.prefs,
+                    saved: self.saved,
+                    log_text: &self.log_text,
+                    log_path: &self.log_path,
+                    launcher_dir: self.launcher_dir.to_str().unwrap_or(""),
+                    updates: &self.updates,
+                    gpu_available: leather_core::gpu_rendering_available(),
+                    gpu_error: &self.gpu_error,
+                }),
+                Tab::News => news::view(&self.news),
+                Tab::Instances => instances::view(instances::View {
+                    instances: &self.instances,
+                    selected: self.selected.as_deref(),
+                    hovered: self.hovered_instance.as_deref(),
+                    search: &self.instance_search,
+                    sort: self.instance_sort,
+                    renaming: self.renaming.as_ref().map(|(i, t)| (i.as_str(), t.as_str())),
+                }),
+            },
         };
 
         let badge = if self.dev { Some("DEV") } else if self.beta { Some("BETA") } else { None };
@@ -3699,7 +3713,14 @@ impl Launcher {
             badge,
             logo: &self.logo,
         });
-        let page = container(column![titlebar, row![sidebar, body].height(Fill)])
+        // Settings brings its own vertical sub-nav, so the main sidebar steps aside.
+        let content: Element<'_, Message> = if self.tab == Tab::Settings || manager_open {
+            body.into()
+        } else {
+            let sidebar = shell::sidebar(self.tab, self.dev, self.beta, self.prefs.mods_page_enabled);
+            row![sidebar, body].height(Fill).into()
+        };
+        let page = container(column![titlebar, content])
             .width(Fill)
             .height(Fill)
             .style(theme::app_background);
@@ -3755,6 +3776,55 @@ fn mod_meta_task(state: &Arc<AppState>, instance_id: &str, files: &mut manager::
             })
             .await
             .unwrap_or_default()
+        },
+        |v: Vec<(String, manager::FileMeta)>| v,
+    )
+}
+
+/// Reads pack icons; packs without one fall back to a Modrinth icon matched by file hash.
+fn pack_meta_task(state: &Arc<AppState>, instance_id: &str, k: manager::Kind, files: &mut manager::Files) -> Task<Vec<(String, manager::FileMeta)>> {
+    let todo: Vec<String> = files.installed.iter().map(|x| x.filename.clone()).filter(|f| !files.meta.contains_key(manager::meta_key(f))).collect();
+    if todo.is_empty() {
+        return Task::none();
+    }
+    let Ok(dir) = leather_core::instance_dir(&State(state.as_ref()), instance_id) else { return Task::none() };
+    for f in &todo {
+        files.meta.insert(manager::meta_key(f).to_string(), Default::default());
+    }
+    let dir = dir.join(k.folder());
+    let names: &'static [&'static str] = if k == manager::Kind::ResourcePacks {
+        &["pack.png", "icon.png"]
+    } else {
+        &["icon.png", "pack.png", "thumbnail.png"]
+    };
+    Task::perform(
+        async move {
+            let local = tokio::task::spawn_blocking(move || {
+                todo.into_iter()
+                    .map(|f| {
+                        let path = dir.join(&f);
+                        let icon = leather_core::modmeta::pack_icon(&path, names);
+                        let hash = if icon.is_none() { leather_core::modmeta::sha1(&path) } else { None };
+                        (f, icon, hash)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await
+            .unwrap_or_default();
+            let hashes: Vec<String> = local.iter().filter_map(|(_, _, h)| h.clone()).collect();
+            let urls = leather_core::modrinth::icon_urls_by_hash(&hashes).await;
+            let mut out = Vec::with_capacity(local.len());
+            for (f, icon, hash) in local {
+                let icon = match icon {
+                    Some(bytes) => Some(image::Handle::from_bytes(bytes)),
+                    None => match hash.as_deref().and_then(|h| urls.get(h)) {
+                        Some(url) => fetch_icon(url.clone()).await,
+                        None => None,
+                    },
+                };
+                out.push((manager::meta_key(&f).to_string(), manager::FileMeta { name: None, version: None, icon }));
+            }
+            out
         },
         |v: Vec<(String, manager::FileMeta)>| v,
     )
@@ -3942,6 +4012,7 @@ mod perf_bench {
                 created: "2026-01-01T00:00:00Z".into(),
                 last_played: Some("2026-11-26T12:00:00Z".into()),
                 sync_enabled: false,
+                playtime_secs: 0,
             })
             .collect()
     }

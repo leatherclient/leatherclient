@@ -46,7 +46,7 @@ fn loader_label(loader: &str) -> String {
     }
 }
 
-fn time_ago(iso: Option<&str>, now: chrono::DateTime<chrono::Utc>) -> String {
+pub(crate) fn time_ago(iso: Option<&str>, now: chrono::DateTime<chrono::Utc>) -> String {
     let Some(then) = iso.and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok()) else {
         return "Never played".to_string();
     };

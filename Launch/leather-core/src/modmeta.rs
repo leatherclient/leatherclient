@@ -109,6 +109,29 @@ pub fn read(path: &Path) -> ModMeta {
     meta
 }
 
+/// SHA-1 of a file, for matching packs without an embedded icon to Modrinth.
+pub fn sha1(path: &Path) -> Option<String> {
+    use sha1::{Digest, Sha1};
+    let data = std::fs::read(path).ok()?;
+    Some(format!("{:x}", Sha1::digest(&data)))
+}
+
+/// Raw bytes of the first matching icon file inside a resource or shader pack (zip or folder).
+pub fn pack_icon(path: &Path, names: &[&str]) -> Option<Vec<u8>> {
+    if path.is_dir() {
+        return names.iter().find_map(|name| {
+            let file = path.join(name);
+            if std::fs::metadata(&file).ok()?.len() > MAX_ICON {
+                return None;
+            }
+            std::fs::read(file).ok()
+        });
+    }
+    let file = std::fs::File::open(path).ok()?;
+    let mut jar = zip::ZipArchive::new(file).ok()?;
+    names.iter().find_map(|name| entry(&mut jar, name, MAX_ICON))
+}
+
 #[derive(Hash, PartialEq, Eq)]
 struct CacheKey {
     path: PathBuf,
@@ -188,5 +211,18 @@ mod tests {
         let v = serde_json::json!({"16": "a.png", "128": "b.png", "512": "c.png"});
         assert_eq!(icon_path(&v).as_deref(), Some("b.png"));
         assert_eq!(icon_path(&serde_json::json!("i.png")).as_deref(), Some("i.png"));
+    }
+
+    #[test]
+    fn pack_icon_from_zip() {
+        let path = std::env::temp_dir().join(format!("leather-pack-icon-{}.zip", std::process::id()));
+        let file = std::fs::File::create(&path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        zip.start_file("pack.png", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut zip, b"png-bytes").unwrap();
+        zip.finish().unwrap();
+        assert_eq!(pack_icon(&path, &["pack.png"]).as_deref(), Some(b"png-bytes".as_slice()));
+        assert_eq!(pack_icon(&path, &["missing.png"]), None);
+        let _ = std::fs::remove_file(path);
     }
 }

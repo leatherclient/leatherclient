@@ -2063,6 +2063,8 @@ pub struct Instance {
     pub last_played: Option<String>,
     #[serde(default)]
     pub sync_enabled: bool,
+    #[serde(default)]
+    pub playtime_secs: u64,
 }
 
 #[derive(Serialize, Deserialize, Debug, Default)]
@@ -2125,6 +2127,7 @@ pub async fn create_instance(
         created: chrono::Local::now().format("%Y-%m-%d").to_string(),
         last_played: None,
         sync_enabled: false,
+        playtime_secs: 0,
     };
 
     let instance_dir = state.launcher_dir.join("instances").join(&instance.id);
@@ -2342,7 +2345,7 @@ pub async fn import_launcher_instance(
         id: destination.file_name().unwrap().to_string_lossy().to_string(),
         name: unique_name, version, mod_loader: "leather".to_string(),
         created: chrono::Local::now().format("%Y-%m-%d").to_string(),
-        last_played: None, sync_enabled: false,
+        last_played: None, sync_enabled: false, playtime_secs: 0,
     };
     config.instances.push(instance.clone());
     save_instances(&state.launcher_dir, &config)?;
@@ -2503,6 +2506,7 @@ pub async fn import_pack(
         created: chrono::Local::now().format("%Y-%m-%d").to_string(),
         last_played: None,
         sync_enabled: false,
+        playtime_secs: 0,
     };
 
     let instance_dir = state.launcher_dir.join("instances").join(&instance.id);
@@ -3744,7 +3748,7 @@ pub async fn inject_companion_mod(
             return Ok(CompanionModResult {
                 action: "downloaded".to_string(),
                 version: None,
-                message: "Manifest unavailable — installed bundled Companion Mod".to_string(),
+                message: "Manifest unavailable - installed bundled Companion Mod".to_string(),
             });
         }
         if mod_path.exists() {
@@ -3752,7 +3756,7 @@ pub async fn inject_companion_mod(
             return Ok(CompanionModResult {
                 action: "cached_offline".to_string(),
                 version: None,
-                message: "Manifest unavailable — keeping cached Companion Mod".to_string(),
+                message: "Manifest unavailable - keeping cached Companion Mod".to_string(),
             });
         }
         return Err(
@@ -3779,7 +3783,7 @@ pub async fn inject_companion_mod(
             return Ok(CompanionModResult {
                 action: "cached_offline".to_string(),
                 version: None,
-                message: "CDN unreachable — using cached Companion Mod".to_string(),
+                message: "CDN unreachable - using cached Companion Mod".to_string(),
             });
         }
         return Err(
@@ -3818,7 +3822,7 @@ pub async fn inject_companion_mod(
             return Ok(CompanionModResult {
                 action: "cached_offline".to_string(),
                 version: None,
-                message: format!("{} — using cached Companion Mod", reason),
+                message: format!("{} - using cached Companion Mod", reason),
             });
         }
         if let Some(bundled) = bundled_asset(&app, &assets.companion_path) {
@@ -3827,7 +3831,7 @@ pub async fn inject_companion_mod(
             return Ok(CompanionModResult {
                 action: "downloaded".to_string(),
                 version: None,
-                message: format!("{} — installed bundled Companion Mod", reason),
+                message: format!("{} - installed bundled Companion Mod", reason),
             });
         }
         Err(format!("{} and no cached or bundled Companion Mod exists", reason))
@@ -3879,7 +3883,7 @@ pub async fn inject_companion_mod(
         VerifiedReplace::KeptCached { reason } => Ok(CompanionModResult {
             action: "cached_offline".to_string(),
             version: None,
-            message: format!("{} — keeping cached mod", reason),
+            message: format!("{} - keeping cached mod", reason),
         }),
         VerifiedReplace::Replaced { had_existing } => Ok(CompanionModResult {
             action: if had_existing {
@@ -5013,6 +5017,8 @@ pub async fn launch_game(
     let game_dir_crash = game_dir.clone();
     let instance_id_monitor = instance_id.clone();
     let log_buffer = state.console_log_buffer.clone();
+    let launcher_dir_monitor = state.launcher_dir.clone();
+    let session_started = std::time::Instant::now();
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(std::time::Duration::from_secs(2));
@@ -5055,6 +5061,14 @@ pub async fn launch_game(
                 // Process was cleared (e.g. by kill_game)
                 emit_instance_status(&app_clone, &instance_id_monitor, false);
                 break;
+            }
+        }
+        let secs = session_started.elapsed().as_secs();
+        if secs > 0 {
+            let mut cfg = load_instances(&launcher_dir_monitor);
+            if let Some(inst) = cfg.instances.iter_mut().find(|i| i.id == instance_id_monitor) {
+                inst.playtime_secs = inst.playtime_secs.saturating_add(secs);
+                save_instances(&launcher_dir_monitor, &cfg).ok();
             }
         }
     });
@@ -6522,7 +6536,7 @@ pub fn export_ui_zip(snapshots_dir: &Path, out_zip: &Path) -> Result<usize, Stri
     }
     zw.finish().map_err(|e| format!("zip finish: {e}"))?;
     if count == 0 {
-        return Err("No snapshot PNGs found — capture the UI atlas first.".into());
+        return Err("No snapshot PNGs found - capture the UI atlas first.".into());
     }
     Ok(count)
 }

@@ -714,6 +714,18 @@ pub fn version_row_card(_: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+pub fn content_card(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(if selected { brand_soft() } else if hovered { white(0.06) } else { surface(0.32) })),
+            text_color: TEXT,
+            border: Border { color: if selected { brand_line() } else { white(0.07) }, width: 1.0, radius: rad(12.0) },
+            ..Default::default()
+        }
+    }
+}
+
 pub fn version_box(_: &Theme) -> container::Style {
     container::Style {
         background: Some(Background::Color(Color { r: 0.0, g: 0.0, b: 0.0, a: 0.2 })),

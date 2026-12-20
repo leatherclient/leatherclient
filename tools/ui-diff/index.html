@@ -383,7 +383,7 @@
   <div class="brand">
     <div class="brand-dot"></div>
     <h1>Leather UI Diff</h1>
-    <span id="elapsedTag">—</span>
+    <span id="elapsedTag">-</span>
   </div>
 
   <div class="pill-group">
@@ -472,7 +472,7 @@
       <span>1px AA</span>
     </label>
 
-    <div class="thresh-box" title="Minimum RGB color delta (0–80) — raise to ignore slight palette/gamma drift">
+    <div class="thresh-box" title="Minimum RGB color delta (0–80) - raise to ignore slight palette/gamma drift">
       <span>Color Δ ≥</span>
       <input type="range" id="thresh" min="0" max="80" value="24" />
       <b id="threshVal">24</b>
@@ -656,7 +656,7 @@ async function loadState(skipCompare = false) {
   document.getElementById('baseBadge').textContent = stateData.base ? `· ${profile}` : `· ${profile} (empty)`;
   document.getElementById('baseSub').textContent = stateData.base
     ? `${stateData.base.count} states · ${stateData.base.manifest.os} · v${stateData.base.manifest.version} · ${stateData.base_path}`
-    : `Empty (${stateData.base_path}) — import ui.zip or promote current`;
+    : `Empty (${stateData.base_path}) - import ui.zip or promote current`;
 
   const tgtLabel = target === 'current' ? 'current' : target;
   document.getElementById('curBadge').textContent = stateData.current ? `· ${tgtLabel}` : `· ${tgtLabel} (empty)`;
@@ -855,7 +855,7 @@ function renderModalHeader() {
   document.getElementById('mFlag').classList.toggle('active', s.review === 'flagged');
   document.getElementById('mPromoteTile').style.display = (target === 'current' && s.status === 'changed') ? '' : 'none';
 
-  const bboxTxt = s.bbox ? `[${s.bbox[0]}, ${s.bbox[1]}] → ${s.bbox[2] - s.bbox[0]}×${s.bbox[3] - s.bbox[1]}px` : '—';
+  const bboxTxt = s.bbox ? `[${s.bbox[0]}, ${s.bbox[1]}] → ${s.bbox[2] - s.bbox[0]}×${s.bbox[3] - s.bbox[1]}px` : '-';
   const dimTxt = s.base_size && s.cur_size
     ? `${s.base_size[0]}×${s.base_size[1]} vs ${s.cur_size[0]}×${s.cur_size[1]}`
     : (s.cur_size ? `${s.cur_size[0]}×${s.cur_size[1]}` : `${s.base_size[0]}×${s.base_size[1]}`);
@@ -1026,7 +1026,7 @@ function copyReport() {
     lines.push('| State | Group | Status | Diff % | Pixels | Max Δ | Review |');
     lines.push('|---|---|---|---:|---:|---:|---|');
     for (const s of changed) {
-      lines.push(`| ${s.label} | ${s.group} | ${s.status} | ${s.diff_pct}% | ${s.diff_pixels.toLocaleString()} | ${s.max_delta} | ${s.review || '—'} |`);
+      lines.push(`| ${s.label} | ${s.group} | ${s.status} | ${s.diff_pct}% | ${s.diff_pixels.toLocaleString()} | ${s.max_delta} | ${s.review || '-'} |`);
     }
   }
   navigator.clipboard.writeText(lines.join('\n')).then(

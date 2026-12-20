@@ -30,6 +30,19 @@ impl SubTab {
         SubTab::Updates,
     ];
 
+    fn icon(self, color: Color) -> iced::widget::svg::Svg<'static> {
+        match self {
+            SubTab::Accounts => icons::user(20.0, color),
+            SubTab::Java => icons::package(20.0, color),
+            SubTab::Launcher => icons::sliders(20.0, color),
+            SubTab::Logs => icons::terminal(20.0, color),
+            SubTab::Beta => icons::flask(20.0, color),
+            SubTab::PublicDev => icons::code(20.0, color),
+            SubTab::Instances => icons::layers(20.0, color),
+            SubTab::Updates => icons::download(20.0, color),
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             SubTab::Accounts => "Accounts",
@@ -145,7 +158,7 @@ fn java_page<'a>(v: &View<'a>) -> Element<'a, Message> {
                     text(format!("{gb:.1} GB")).size(22).font(theme::BOLD).color(theme::TEXT),
                 ]
                 .align_y(Alignment::Center),
-                text("4–6 GB suits most modded setups. More is not faster — oversized heaps make garbage collection pauses worse.")
+                text("4–6 GB suits most modded setups. More is not faster - oversized heaps make garbage collection pauses worse.")
                     .size(13)
                     .color(theme::TEXT_MUTED),
                 space::vertical().height(4),
@@ -704,23 +717,36 @@ fn instances_page<'a>(v: &View<'a>) -> Element<'a, Message> {
 }
 
 fn sub_nav<'a>(current: SubTab) -> Element<'a, Message> {
-    let tabs = SubTab::ALL.iter().fold(row![].spacing(24), |r, tab| {
+    let tabs = SubTab::ALL.iter().fold(column![].spacing(theme::dense(8.0, 4.0)), |c, tab| {
         let on = *tab == current;
-        let label = text(tab.label())
-            .size(16)
-            .font(if on { theme::BOLD } else { theme::REGULAR })
-            .color(if on { theme::TEXT } else { theme::TEXT_MUTED });
-        let underline = container(space::horizontal().height(2))
+        c.push(
+            button(
+                row![
+                    tab.icon(if on { theme::TEXT } else { theme::TEXT_MUTED }),
+                    text(tab.label()).size(16).font(if on { theme::BOLD } else { theme::REGULAR }),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center),
+            )
             .width(Fill)
-            .style(theme::flat(if on { theme::TEXT } else { Color::TRANSPARENT }));
-        r.push(
-            button(column![label, space::vertical().height(10), underline].width(Length::Shrink))
-                .padding(iced::Padding { top: 12.0, ..Default::default() })
-                .style(|_, _| button::Style::default())
+                .padding(iced::Padding { top: theme::dense(12.0, 8.0), bottom: theme::dense(12.0, 8.0), left: 16.0, right: 16.0 })
+                .style(theme::nav_item(on))
                 .on_press(Message::SettingsTab(*tab)),
         )
     });
-    column![tabs, container(space::horizontal().height(1)).width(Fill).style(theme::flat(Color { a: 0.1, ..theme::TEXT }))].into()
+    container(tabs).width(Length::Fixed(180.0)).into()
+}
+
+fn back_home_button<'a>(tab: crate::Tab) -> Element<'a, Message> {
+    button(
+        row![icons::chevron_left(16.0, theme::TEXT_MUTED), text("Back to Home").size(14).font(theme::MEDIUM)]
+            .spacing(8)
+            .align_y(Alignment::Center),
+    )
+    .padding([8, 12])
+    .style(theme::outline_button)
+    .on_press(Message::TabSelected(tab))
+    .into()
 }
 
 fn relogin_button<'a>() -> Element<'a, Message> {
@@ -891,11 +917,11 @@ pub fn view<'a>(v: View<'a>) -> Element<'a, Message> {
     };
     container(
         column![
-            text("Settings").size(32).font(theme::BOLD).color(theme::TEXT),
+            row![back_home_button(crate::Tab::Play), text("Settings").size(32).font(theme::BOLD).color(theme::TEXT)]
+                .spacing(16)
+                .align_y(Alignment::Center),
             space::vertical().height(theme::dense(24.0, 12.0)),
-            sub_nav(v.sub),
-            space::vertical().height(theme::dense(32.0, 16.0)),
-            body,
+            row![sub_nav(v.sub), body].spacing(24).height(Fill),
         ]
         .height(Fill),
     )

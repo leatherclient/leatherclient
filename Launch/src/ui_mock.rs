@@ -298,7 +298,7 @@ pub fn populate_mock_manager(m: &mut manager::State) {
         "[12:00:00] [main/INFO]: Loading Minecraft 1.21.11 with Leather Client (Fabric Loader 0.16.10)".into(),
         "[12:00:01] [main/INFO]: Loading 6 mods: fabric-api, ferritecore, iris, leather-companion, lithium, sodium".into(),
         "[12:00:02] [Render thread/INFO]: Leather Companion v2.8 initialized (HUD + Cosmetics active)".into(),
-        "[12:00:03] [Render thread/WARN]: Optional shader cache miss — rebuilding pipeline".into(),
+        "[12:00:03] [Render thread/WARN]: Optional shader cache miss - rebuilding pipeline".into(),
         "[12:00:04] [Render thread/ERROR]: Sample error line for log color verification".into(),
         "[12:00:05] [Render thread/INFO]: Created: 2048x1024x4 minecraft:textures/atlas/blocks.png-atlas".into(),
     ];
@@ -337,6 +337,7 @@ pub fn apply_mock_data(l: &mut Launcher) -> MockSnapshot {
             created: "2026-08-10".into(),
             last_played: Some("2026-11-27T18:30:00Z".into()),
             sync_enabled: true,
+            playtime_secs: 12_600,
         },
         Instance {
             id: "mock-fabric-1.21.4".into(),
@@ -346,6 +347,7 @@ pub fn apply_mock_data(l: &mut Launcher) -> MockSnapshot {
             created: "2026-07-02".into(),
             last_played: Some("2026-11-20T14:15:00Z".into()),
             sync_enabled: true,
+            playtime_secs: 4_200,
         },
         Instance {
             id: "mock-neoforge-1.21.1".into(),
@@ -355,6 +357,7 @@ pub fn apply_mock_data(l: &mut Launcher) -> MockSnapshot {
             created: "2026-06-14".into(),
             last_played: Some("2026-10-12T09:00:00Z".into()),
             sync_enabled: false,
+            playtime_secs: 900,
         },
         Instance {
             id: "mock-vanilla-1.20.4".into(),
@@ -364,6 +367,7 @@ pub fn apply_mock_data(l: &mut Launcher) -> MockSnapshot {
             created: "2026-03-22".into(),
             last_played: None,
             sync_enabled: false,
+            playtime_secs: 0,
         },
     ];
     l.selected = Some("mock-leather-1.21.11".into());
@@ -418,7 +422,7 @@ pub fn apply_mock_data(l: &mut Launcher) -> MockSnapshot {
     l.news = news::Status::Loaded(vec![
         news::NewsItem {
             id: serde_json::json!(1),
-            title: "Leather Client 1.2.1 — Rust Rewrite & Companion 2.8".into(),
+            title: "Leather Client 1.2.1 - Rust Rewrite & Companion 2.8".into(),
             date: "2026-11-27".into(),
             body: "Faster native startup, **smooth scrolling**, bundled *Noto Sans Mono* log viewer, and the brand-new [UI Visual Diff Studio](https://leatherclient.net).".into(),
         },

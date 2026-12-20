@@ -241,7 +241,7 @@ pub fn view<'a>(s: &'a State, instances: &'a [Instance]) -> Element<'a, Message>
 
     let mut toolbar = row![].spacing(10).align_y(Alignment::Center);
     if !instances.is_empty() {
-        let label = |i: &Instance| format!("{} — {}", i.name, i.version);
+        let label = |i: &Instance| format!("{} - {}", i.name, i.version);
         let choices: Vec<Choice> = instances.iter().map(|i| Choice { id: i.id.clone(), label: label(i) }).collect();
         let selected = target.map(|t| Choice { id: t.id.clone(), label: label(t) });
         toolbar = toolbar.push(pick_list(choices, selected, |c| m(Msg::Target(c))).padding([9, 13]).text_size(14).style(theme::pick_list).menu_style(theme::pick_menu));

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Leather Client UI Visual Diff Studio — local web server + Pillow pixel-diff engine.
+"""Leather Client UI Visual Diff Studio - local web server + Pillow pixel-diff engine.
 
 Run:
     python3 tools/ui-diff/server.py [port]
@@ -347,7 +347,7 @@ def promote_single_tile(profile: str, tid: str) -> dict:
     if tid not in cur_t:
         raise ValueError(f"Tile '{tid}' not found in current bundle.")
     if tid not in base_t:
-        raise ValueError(f"Tile '{tid}' does not exist in base '{profile}' — use full Update Base to add new sectors.")
+        raise ValueError(f"Tile '{tid}' does not exist in base '{profile}' - use full Update Base to add new sectors.")
 
     b_path, b_meta = base_t[tid]
     c_path, c_meta = cur_t[tid]
