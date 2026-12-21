@@ -95,6 +95,7 @@ pub enum Edit {
     DiscordOverlay(bool),
     GpuRendering(bool),
     OpenManagerOnLaunch(bool),
+    EmbeddedManager(bool),
     /// A new look, saved right away (clicks, typing).
     Look(Appearance),
     /// A new look while a slider is dragged; saved by `CommitMemory` on release.
@@ -320,6 +321,12 @@ fn launcher_page<'a>(v: &View<'a>) -> Element<'a, Message> {
                 "Hide launcher while playing",
                 "Minimises the launcher when the game starts and brings it back when it closes.",
                 switch(v.prefs.close_launcher_on_play, Some(|b| Message::Edit(Edit::CloseOnPlay(b)))),
+            ),
+            divider(),
+            switch_line(
+                "Embedded Instance Manager",
+                "Open the Instance Manager inside the main window. Turn off to open it in its own window.",
+                switch(v.prefs.embedded_instance_manager, Some(|b| Message::Edit(Edit::EmbeddedManager(b)))),
             ),
             divider(),
             switch_line(

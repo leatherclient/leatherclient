@@ -2,8 +2,7 @@
 //! An empty query lists the most downloaded projects, rate limits and server errors are retried,
 //! and failures are returned rather than swallowed.
 use serde::Deserialize;
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone)]
 pub struct SearchOptions {
@@ -86,48 +85,25 @@ pub async fn search(query: &str, opts: &SearchOptions) -> Result<Vec<Hit>, Strin
     Err(last)
 }
 
-#[derive(Deserialize)]
-struct VersionFile {
-    filename: String,
-}
-#[derive(Deserialize)]
-struct Version {
-    #[serde(default)]
-    files: Vec<VersionFile>,
-}
-
-static FILE_CACHE: OnceLock<Mutex<HashMap<String, Vec<String>>>> = OnceLock::new();
-
-/// Every filename the project has ever published, cached per project for the session.
-pub async fn project_files(project_id: &str) -> Result<Vec<String>, String> {
-    let cache = FILE_CACHE.get_or_init(Default::default);
-    if let Some(hit) = cache.lock().ok().and_then(|c| c.get(project_id).cloned()) {
-        return Ok(hit);
-    }
-    let res = reqwest::Client::new()
-        .get(format!("https://api.modrinth.com/v2/project/{}/version", encode(project_id)))
-        .header("User-Agent", "LeatherClient-Launcher")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    if !res.status().is_success() {
-        return Err(format!("Modrinth returned {}", res.status().as_u16()));
-    }
-    let versions: Vec<Version> = res.json().await.map_err(|e| e.to_string())?;
-    let files: Vec<String> = versions.into_iter().flat_map(|v| v.files.into_iter().map(|f| f.filename)).collect();
-    if let Ok(mut c) = cache.lock() {
-        c.insert(project_id.to_string(), files.clone());
-    }
-    Ok(files)
-}
-
-/// Match published files, not fuzzy project names (which can confuse similarly named packs).
-pub fn has_installed_file<S: AsRef<str>>(installed: &[S], published: &[String]) -> bool {
-    installed.iter().any(|f| {
-        let name = f.as_ref();
-        let name = name.strip_suffix(".disabled").unwrap_or(name);
-        published.iter().any(|p| p == name)
+/// Project ids of the files in `dir`, matched by SHA1 in one request.
+pub async fn installed_projects(dir: std::path::PathBuf, filenames: Vec<String>) -> HashSet<String> {
+    let hashes = tokio::task::spawn_blocking(move || {
+        use sha1::{Digest, Sha1};
+        filenames
+            .iter()
+            .filter_map(|f| std::fs::read(dir.join(f)).ok().map(|data| format!("{:x}", Sha1::digest(&data))))
+            .collect::<Vec<_>>()
     })
+    .await
+    .unwrap_or_default();
+    if hashes.is_empty() {
+        return HashSet::new();
+    }
+    let list: Vec<&str> = hashes.iter().map(String::as_str).collect();
+    post_json::<HashMap<String, HashVersion>>("https://api.modrinth.com/v2/version_files", serde_json::json!({ "hashes": list, "algorithm": "sha1" }))
+        .await
+        .map(|versions| versions.into_values().map(|v| v.project_id).collect())
+        .unwrap_or_default()
 }
 
 #[derive(Deserialize)]

@@ -4,10 +4,11 @@
 //! and both screens run the same `leather_core` calls.
 use crate::manager::{meta_key, Files, Updates};
 use crate::{icons, smooth_scroll, theme, Message};
-use iced::widget::{button, checkbox, column, container, image, pick_list, row, scrollable, space, stack, text, text_input, toggler};
+use iced::widget::{button, checkbox, column, container, image, pick_list, row, scrollable, space, stack, text, text_input};
 use iced::{Alignment, Color, ContentFit, Element, Fill, Length};
 use leather_core::modrinth::{Hit, ModUpdate};
 use leather_core::{Instance, ModInfo};
+use std::collections::HashSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Pane {
@@ -60,10 +61,10 @@ pub enum Msg {
     Filter(String),
     ShowMore,
     Query(String),
-    Results(u64, Result<Vec<Hit>, String>),
+    Results(u64, Result<Vec<Hit>, String>, HashSet<String>),
+    Projects(HashSet<String>),
     Retry,
     Icon(String, Option<image::Handle>),
-    Published(String, Vec<String>),
     Install(String),
     Installed(String, Result<(), String>),
     Meta(String, Vec<(String, crate::manager::FileMeta)>),
@@ -220,14 +221,6 @@ fn tab_button<'a>(label: String, on: bool, msg: Message) -> Element<'a, Message>
         .into()
 }
 
-fn size_label(bytes: u64) -> String {
-    if bytes >= 1024 * 1024 {
-        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
-    } else {
-        format!("{} KB", (bytes / 1024).max(1))
-    }
-}
-
 pub fn view<'a>(s: &'a State, instances: &'a [Instance]) -> Element<'a, Message> {
     let target = s.target.as_ref().and_then(|id| instances.iter().find(|i| &i.id == id));
     let f = &s.files;
@@ -325,10 +318,11 @@ fn installed<'a>(s: &'a State) -> Element<'a, Message> {
     } else {
         let total = shown.len();
         let take = total.min(s.page_limit.max(MODS_PAGE_STEP));
-        let mut col = column(shown.into_iter().take(take).map(|(x, name)| mod_row(f, x, name))).spacing(6);
+        let cards: Vec<Element<'a, Message>> = shown.into_iter().take(take).map(|(x, name)| mod_card(f, x, name)).collect();
+        let mut body = column![crate::manager::card_grid(cards)].spacing(12);
         if total > take {
             let remaining = total - take;
-            col = col.push(
+            body = body.push(
                 container(
                     button(text(format!("Show more ({remaining} remaining)")).size(13).font(theme::SEMIBOLD))
                         .padding([9, 16])
@@ -339,45 +333,43 @@ fn installed<'a>(s: &'a State) -> Element<'a, Message> {
                 .center_x(Fill),
             );
         }
-        scroll(col.into())
+        scroll(body.into())
     };
     column![search("Search installed mods", &f.filter, Msg::Filter, Fill), list].spacing(12).height(Fill).into()
 }
 
-fn mod_row<'a>(f: &'a Files, x: &'a ModInfo, name: &'a str) -> Element<'a, Message> {
+fn mod_card<'a>(f: &'a Files, x: &'a ModInfo, name: &'a str) -> Element<'a, Message> {
     let meta = f.meta.get(meta_key(&x.filename));
-    let fade = if x.enabled { 1.0 } else { 0.45 };
-    let icon: Element<'a, Message> = match meta.and_then(|mm| mm.icon.clone()) {
-        Some(h) => image(h).width(36).height(36).content_fit(ContentFit::Contain).opacity(fade).into(),
-        None => container(icons::package(18.0, Color { a: 0.5 * fade, ..Color::WHITE })).center(36).style(theme::flat(Color { a: 0.08, ..Color::WHITE })).into(),
+    let fade = if x.enabled { 1.0 } else { 0.5 };
+    let icon: Element<'a, Message> = match meta.and_then(|mm| mm.icon.as_ref()) {
+        Some(h) => image(h.clone()).width(40).height(40).content_fit(ContentFit::Cover).border_radius(8).opacity(fade).into(),
+        None => container(icons::package(18.0, Color::from_rgb(0.659, 0.333, 0.969))).center(40).style(theme::inst_badge(false)).into(),
     };
-    let version = meta.and_then(|mm| mm.version.as_deref()).unwrap_or("Unknown version");
+    let version = meta.and_then(|mm| mm.version.as_deref()).unwrap_or("Local File");
     let file = x.filename.clone();
     container(
         row![
             icon,
             column![
                 text(name).size(14).font(theme::SEMIBOLD).color(Color { a: fade, ..theme::TEXT }).wrapping(iced::widget::text::Wrapping::None),
-                text(format!("{version} · {}", meta_key(&x.filename))).size(12).color(theme::TEXT_MUTED).wrapping(iced::widget::text::Wrapping::None),
+                text(version).size(12).color(theme::TEXT_MUTED).wrapping(iced::widget::text::Wrapping::None),
             ]
             .spacing(2)
             .width(Fill),
-            text(size_label(x.size)).size(12).color(theme::TEXT_MUTED),
-            toggler(x.enabled).on_toggle({
+            checkbox(x.enabled).on_toggle({
                 let file = file.clone();
                 move |_| m(Msg::Toggle(file.clone()))
             })
-            .size(18)
-            .style(theme::switch),
+            .size(14)
+            .style(theme::blue_checkbox),
             button(icons::trash(15.0, theme::RED_SOFT)).padding(7).style(theme::plain_icon_button).on_press(m(Msg::AskDelete(file))),
         ]
-        .spacing(14)
+        .spacing(10)
         .align_y(Alignment::Center),
     )
-    .padding([10, 14])
     .width(Fill)
-    .clip(true)
-    .style(row_style)
+    .padding(14)
+    .style(theme::inst_card(false, false))
     .into()
 }
 
@@ -393,50 +385,18 @@ fn browser<'a>(s: &'a State, t: &'a Instance) -> Element<'a, Message> {
     } else if f.results.is_empty() {
         hint(if f.query.is_empty() { "No mods found.".to_string() } else { format!("No mods found for “{}” on {}.", f.query, t.version) })
     } else {
-        let names: Vec<&str> = f.installed.iter().map(|x| x.filename.as_str()).collect();
-        scroll(
-            column(f.results.iter().map(|hit| {
-                let published = f.published.get(&hit.project_id).map(Vec::as_slice).unwrap_or(&[]);
-                let installed = leather_core::modrinth::has_installed_file(&names, published);
-                result_row(hit, f.icons.get(&hit.project_id), installed, f.downloading.as_deref())
-            }))
-            .spacing(8)
-            .into(),
-        )
+        let cards: Vec<Element<'a, Message>> = f
+            .results
+            .iter()
+            .map(|hit| {
+                let installed = f.installed_projects.contains(&hit.project_id);
+                let install = (f.downloading.is_none() && !installed).then(|| m(Msg::Install(hit.project_id.clone())));
+                crate::manager::browser_card(hit, f.icons.get(&hit.project_id), installed, f.downloading.as_deref(), install)
+            })
+            .collect();
+        scroll(crate::manager::card_grid(cards))
     };
     column![search("Search Modrinth...", &f.query, Msg::Query, Fill), list].spacing(12).height(Fill).into()
-}
-
-fn result_row<'a>(hit: &'a Hit, icon: Option<&'a image::Handle>, installed: bool, downloading: Option<&str>) -> Element<'a, Message> {
-    let icon_el: Element<'a, Message> = match icon {
-        Some(h) => image(h.clone()).width(40).height(40).content_fit(ContentFit::Cover).border_radius(6).into(),
-        None => container(icons::package(20.0, Color { a: 0.5, ..Color::WHITE })).center(40).style(theme::flat(Color { a: 0.1, ..Color::WHITE })).into(),
-    };
-    let label = if downloading == Some(hit.project_id.as_str()) {
-        "Installing..."
-    } else if installed {
-        "Installed"
-    } else {
-        "Install"
-    };
-    let install = btn(label, false, (downloading.is_none() && !installed).then(|| m(Msg::Install(hit.project_id.clone()))));
-    let desc: &str = match hit.description.char_indices().nth(160) {
-        Some((idx, _)) => &hit.description[..idx],
-        None => hit.description.as_str(),
-    };
-    container(
-        row![
-            icon_el,
-            column![text(hit.title.as_str()).size(14).font(theme::BOLD).color(theme::TEXT), text(desc).size(12).color(theme::TEXT_MUTED)].spacing(2).width(Fill),
-            install,
-        ]
-        .spacing(12)
-        .align_y(Alignment::Center),
-    )
-    .padding([12, 14])
-    .width(Fill)
-    .style(row_style)
-    .into()
 }
 
 /// Every mod with a newer version, all ticked; nothing changes until "Update".

@@ -448,6 +448,8 @@ pub struct LauncherSettings {
     /// Playing from the Instances list opens that instance's Instance Manager window. Off by default:
     /// the game just launches, with progress shown in the main window.
     pub open_manager_on_launch: bool,
+    /// Open the Instance Manager inside the main window. Off opens it in its own window.
+    pub embedded_instance_manager: bool,
     pub appearance: Appearance,
 }
 
@@ -600,6 +602,7 @@ impl Default for LauncherSettings {
             start_maximized: true,
             mods_page_enabled: true,
             open_manager_on_launch: false,
+            embedded_instance_manager: true,
             appearance: Appearance::default(),
         }
     }
@@ -625,7 +628,7 @@ pub fn companion_theme_args_are_sanitized() {
     let t = a.companion_theme();
     assert_eq!((t.panel.as_str(), t.radius), ("#aabbcc", 16));
     let old: LauncherSettings = serde_json::from_str("{\"max_memory_mb\":2048}").unwrap();
-    assert!(!old.open_manager_on_launch && old.appearance.companion_match);
+    assert!(!old.open_manager_on_launch && old.embedded_instance_manager && old.appearance.companion_match);
 }
 
 #[test]
@@ -976,6 +979,7 @@ pub fn set_settings(state: State<'_, AppState>, settings: LauncherSettings) -> R
         start_maximized: settings.start_maximized,
         mods_page_enabled: settings.mods_page_enabled,
         open_manager_on_launch: settings.open_manager_on_launch,
+        embedded_instance_manager: settings.embedded_instance_manager,
         appearance: settings.appearance,
     };
     let changed = load_settings(&state.launcher_dir).hacker_mode != safe.hacker_mode;

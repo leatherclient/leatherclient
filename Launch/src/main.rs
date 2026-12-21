@@ -399,6 +399,7 @@ impl Launcher {
                     Logging(b) => { self.prefs.logging_enabled = b; true }
                     DiscordOverlay(b) => { self.prefs.discord_overlay_enabled = b; true }
                     OpenManagerOnLaunch(b) => { self.prefs.open_manager_on_launch = b; true }
+                    EmbeddedManager(b) => { self.prefs.embedded_instance_manager = b; true }
                     Look(a) => { self.prefs.appearance = a; true }
                     LookLive(a) => { self.prefs.appearance = a; false }
                     GpuRendering(b) => {
@@ -1165,6 +1166,8 @@ impl Launcher {
 
     fn search_mods(&mut self, delay_ms: u64) -> Task<Message> {
         let Some(target) = self.mods_target().cloned() else { return Task::none() };
+        let dir = leather_core::instance_dir(&State(self.state.as_ref()), &target.id).ok().map(|d| d.join("mods"));
+        let installed: Vec<String> = self.mods.files.installed.iter().map(|x| x.filename.clone()).collect();
         let f = &mut self.mods.files;
         f.seq += 1;
         f.searching = true;
@@ -1176,10 +1179,20 @@ impl Launcher {
         Task::perform(
             async move {
                 tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
-                leather_core::modrinth::search(&query, &opts).await
+                tokio::join!(
+                    leather_core::modrinth::search(&query, &opts),
+                    installed_project_ids(dir, installed)
+                )
             },
-            move |r| Message::Mods(mods::Msg::Results(seq, r)),
+            move |(r, projects)| Message::Mods(mods::Msg::Results(seq, r, projects)),
         )
+    }
+
+    fn refresh_mods_projects(&mut self) -> Task<Message> {
+        let Some(target) = self.mods_target().cloned() else { return Task::none() };
+        let dir = leather_core::instance_dir(&State(self.state.as_ref()), &target.id).ok().map(|d| d.join("mods"));
+        let installed: Vec<String> = self.mods.files.installed.iter().map(|x| x.filename.clone()).collect();
+        Task::perform(installed_project_ids(dir, installed), |p| Message::Mods(mods::Msg::Projects(p)))
     }
 
     fn update_mods(&mut self, msg: mods::Msg) -> Task<Message> {
@@ -1203,7 +1216,12 @@ impl Launcher {
                 if p == mods::Pane::Browse && self.mods.files.results.is_empty() {
                     return self.search_mods(0);
                 }
-                return self.refresh_mods_tab();
+                let refresh = self.refresh_mods_tab();
+                if p == mods::Pane::Browse {
+                    let projects = self.refresh_mods_projects();
+                    return Task::batch([refresh, projects]);
+                }
+                return refresh;
             }
             Filter(q) => {
                 self.mods.files.filter = q;
@@ -1215,12 +1233,13 @@ impl Launcher {
                 return self.search_mods(300);
             }
             Retry => return self.search_mods(0),
-            Results(seq, result) => {
+            Results(seq, result, projects) => {
                 let f = &mut self.mods.files;
                 if seq != f.seq {
                     return Task::none(); // a newer search superseded this one
                 }
                 f.searching = false;
+                f.installed_projects = projects;
                 match result {
                     Ok(hits) => {
                         let mut tasks = Vec::new();
@@ -1228,16 +1247,6 @@ impl Launcher {
                             if let (Some(url), false) = (hit.icon_url.clone(), f.icons.contains_key(&hit.project_id)) {
                                 let id = hit.project_id.clone();
                                 tasks.push(Task::perform(fetch_icon(url), move |h| Message::Mods(Icon(id.clone(), h))));
-                            }
-                            if !f.published.contains_key(&hit.project_id) {
-                                let id = hit.project_id.clone();
-                                tasks.push(Task::perform(
-                                    async move {
-                                        let files = leather_core::modrinth::project_files(&id).await.unwrap_or_default();
-                                        (id, files)
-                                    },
-                                    |(id, files)| Message::Mods(Published(id, files)),
-                                ));
                             }
                         }
                         f.results = hits;
@@ -1249,13 +1258,11 @@ impl Launcher {
                     }
                 }
             }
+            Projects(projects) => self.mods.files.installed_projects = projects,
             Icon(id, handle) => {
                 if let Some(h) = handle {
                     self.mods.files.icons.insert(id, h);
                 }
-            }
-            Published(id, files) => {
-                self.mods.files.published.insert(id, files);
             }
             Install(project) => {
                 let Some(target) = target else { return Task::none() };
@@ -1282,7 +1289,10 @@ impl Launcher {
             }
             Installed(project, r) => {
                 self.mods.files.downloading = None;
-                let title = self.mods.files.results.iter().find(|h| h.project_id == project).map(|h| h.title.clone()).unwrap_or(project);
+                let title = self.mods.files.results.iter().find(|h| h.project_id == project).map(|h| h.title.clone()).unwrap_or(project.clone());
+                if r.is_ok() {
+                    self.mods.files.installed_projects.insert(project);
+                }
                 self.mods.status = Some(match r {
                     Ok(()) => (format!("Installed {title}."), false),
                     Err(e) => (format!("Couldn't install {title}: {e}"), true),
@@ -1930,24 +1940,29 @@ impl Launcher {
     }
 
     fn open_manager(&mut self, instance_id: String, autolaunch: bool) -> Task<Message> {
-        let wid = self.main_id;
-        if let Some(m) = self.managers.get(&wid) {
-            if m.instance_id == instance_id {
-                return if autolaunch { self.update_manager(wid, manager::Msg::Launch) } else { Task::none() };
-            }
+        let embedded = self.prefs.embedded_instance_manager;
+        if let Some((&wid, _)) = self.managers.iter().find(|(_, m)| m.instance_id == instance_id && m.embedded == embedded) {
+            let focus = if wid == self.main_id { Task::none() } else { iced::window::gain_focus(wid) };
+            return Task::batch([
+                focus,
+                if autolaunch { self.update_manager(wid, manager::Msg::Launch) } else { Task::none() },
+            ]);
         }
+        let (wid, open) = if embedded {
+            (self.main_id, Task::none())
+        } else {
+            let (wid, open) = iced::window::open(window_settings(Size::new(940.0, 620.0), Size::new(780.0, 500.0)));
+            (wid, open.map(Message::ManagerOpened))
+        };
         let mut st = manager::State::new(wid, instance_id.clone());
+        st.embedded = embedded;
         st.logs = leather_core::get_console_logs(State(&self.state), instance_id);
         st.running = leather_core::get_game_status(State(&self.state)).unwrap_or(false);
         self.managers.insert(wid, st);
         for k in [manager::Kind::Mods, manager::Kind::ResourcePacks, manager::Kind::Shaders] {
             self.refresh_files(wid, k);
         }
-        if autolaunch {
-            self.update_manager(wid, manager::Msg::Launch)
-        } else {
-            Task::none()
-        }
+        Task::batch([open, if autolaunch { self.update_manager(wid, manager::Msg::Launch) } else { Task::none() }])
     }
 
     fn refresh_files(&mut self, wid: iced::window::Id, k: manager::Kind) {
@@ -1969,12 +1984,14 @@ impl Launcher {
     fn manager_search(&mut self, wid: iced::window::Id, k: manager::Kind, delay_ms: u64) -> Task<Message> {
         let Some(inst_id) = self.managers.get(&wid).map(|m| m.instance_id.clone()) else { return Task::none() };
         let Some(inst) = self.instances.iter().find(|i| i.id == inst_id).cloned() else { return Task::none() };
+        let dir = leather_core::instance_dir(&State(self.state.as_ref()), &inst_id).ok().map(|d| d.join(k.folder()));
         let Some(m) = self.managers.get_mut(&wid) else { return Task::none() };
         let f = m.files_mut(k);
         f.seq += 1;
         f.searching = true;
         f.error = None;
         let (seq, q) = (f.seq, f.query.clone());
+        let installed: Vec<String> = f.installed.iter().map(|x| x.filename.clone()).collect();
         let mut opts = leather_core::modrinth::SearchOptions::new(k.project_type());
         if k == manager::Kind::Mods {
             opts.version = Some(inst.version.clone());
@@ -1983,9 +2000,12 @@ impl Launcher {
         Task::perform(
             async move {
                 tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
-                leather_core::modrinth::search(&q, &opts).await
+                tokio::join!(
+                    leather_core::modrinth::search(&q, &opts),
+                    installed_project_ids(dir, installed)
+                )
             },
-            move |r| Message::Manager(wid, manager::Msg::Results(k, seq, r)),
+            move |(r, projects)| Message::Manager(wid, manager::Msg::Results(k, seq, r, projects)),
         )
     }
 
@@ -2133,12 +2153,13 @@ impl Launcher {
                     return self.update_manager(wid, ToggleEnabled(sel));
                 }
             }
-            Results(k, seq, r) => {
+            Results(k, seq, r, projects) => {
                 let f = m.files_mut(k);
                 if seq != f.seq {
                     return Task::none();
                 }
                 f.searching = false;
+                f.installed_projects = projects;
                 match r {
                     Ok(hits) => {
                         let mut tasks = Vec::new();
@@ -2146,16 +2167,6 @@ impl Launcher {
                             if let (Some(url), false) = (hit.icon_url.clone(), f.icons.contains_key(&hit.project_id)) {
                                 let id = hit.project_id.clone();
                                 tasks.push(Task::perform(fetch_icon(url), move |h| Message::Manager(wid, Icon(k, id.clone(), h))));
-                            }
-                            if !f.published.contains_key(&hit.project_id) {
-                                let id = hit.project_id.clone();
-                                tasks.push(Task::perform(
-                                    async move {
-                                        let files = leather_core::modrinth::project_files(&id).await.unwrap_or_default();
-                                        (id, files)
-                                    },
-                                    move |(id, files)| Message::Manager(wid, Published(k, id, files)),
-                                ));
                             }
                         }
                         f.results = hits;
@@ -2172,9 +2183,6 @@ impl Launcher {
                     m.files_mut(k).icons.insert(id, h);
                 }
             }
-            Published(k, id, files) => {
-                m.files_mut(k).published.insert(id, files);
-            }
             Install(k, project) => {
                 let Some(inst) = inst else { return Task::none() };
                 let f = m.files_mut(k);
@@ -2182,6 +2190,7 @@ impl Launcher {
                     return Task::none();
                 }
                 f.downloading = Some(project.clone());
+                let id = project.clone();
                 return Task::perform(
                     async move {
                         if k == manager::Kind::Mods {
@@ -2193,13 +2202,16 @@ impl Launcher {
                         };
                         leather_core::download_instance_file(State(&state), inst.id.clone(), k.folder().to_string(), url, filename).await
                     },
-                    move |r| Message::Manager(wid, Installed(k, String::new(), r)),
+                    move |r| Message::Manager(wid, Installed(k, id.clone(), r)),
                 );
             }
-            Installed(k, _, r) => {
+            Installed(k, project, r) => {
                 m.files_mut(k).downloading = None;
                 match r {
-                    Ok(()) => m.notice = Some("Installed.".into()),
+                    Ok(()) => {
+                        m.files_mut(k).installed_projects.insert(project);
+                        m.notice = Some("Installed.".into());
+                    }
                     Err(e) => m.error = Some(format!("Failed to install: {e}")),
                 }
                 self.refresh_files(wid, k);
@@ -3887,6 +3899,13 @@ async fn fetch_icon(url: String) -> Option<image::Handle> {
         g.insert(url, h.clone());
     }
     Some(h)
+}
+
+async fn installed_project_ids(dir: Option<PathBuf>, files: Vec<String>) -> std::collections::HashSet<String> {
+    match dir {
+        Some(dir) => leather_core::modrinth::installed_projects(dir, files).await,
+        None => Default::default(),
+    }
 }
 
 async fn fetch_avatar(name: String) -> Option<image::Handle> {

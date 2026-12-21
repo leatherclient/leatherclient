@@ -4,7 +4,7 @@ use iced::widget::{button, checkbox, column, container, image, mouse_area, row, 
 use iced::{window, Alignment, Color, ContentFit, Element, Fill, Length};
 use leather_core::modrinth::{Hit, ModUpdate};
 use leather_core::{Instance, ModInfo};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Maximum log lines retained in memory per manager window.
 pub const MAX_LOG_LINES: usize = 5_000;
@@ -99,7 +99,7 @@ pub struct Files {
     pub error: Option<String>,
     pub downloading: Option<String>,
     pub icons: HashMap<String, image::Handle>,
-    pub published: HashMap<String, Vec<String>>,
+    pub installed_projects: HashSet<String>,
     pub meta: HashMap<String, FileMeta>,
 }
 
@@ -112,6 +112,7 @@ pub struct Updates {
 
 pub struct State {
     pub window: window::Id,
+    pub embedded: bool,
     pub instance_id: String,
     pub tab: Tab,
     pub logs: Vec<String>,
@@ -143,6 +144,7 @@ impl State {
     pub fn new(window: window::Id, instance_id: String) -> Self {
         Self {
             window,
+            embedded: true,
             instance_id,
             tab: Tab::Overview,
             logs: Vec::new(),
@@ -208,12 +210,11 @@ pub enum Msg {
     AddFile(Kind),
     FilePicked(Kind, Option<String>),
     Query(Kind, String),
-    Results(Kind, u64, Result<Vec<Hit>, String>),
+    Results(Kind, u64, Result<Vec<Hit>, String>, HashSet<String>),
     Retry(Kind),
     EnableSelected,
     DisableSelected,
     Icon(Kind, String, Option<image::Handle>),
-    Published(Kind, String, Vec<String>),
     Install(Kind, String),
     Installed(Kind, String, Result<(), String>),
     CheckUpdates,
@@ -315,7 +316,7 @@ fn list_box<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     container(content).width(Fill).height(Fill).style(theme::panel).clip(true).into()
 }
 
-fn card_grid<'a>(cards: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+pub(crate) fn card_grid<'a>(cards: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     let mut grid = column![].spacing(12);
     let mut it = cards.into_iter();
     while let Some(first) = it.next() {
@@ -326,6 +327,42 @@ fn card_grid<'a>(cards: Vec<Element<'a, Message>>) -> Element<'a, Message> {
         grid = grid.push(r);
     }
     grid.into()
+}
+
+pub(crate) fn browser_card<'a>(
+    hit: &'a Hit,
+    icon: Option<&'a image::Handle>,
+    installed: bool,
+    downloading: Option<&str>,
+    install: Option<Message>,
+) -> Element<'a, Message> {
+    let icon: Element<'a, Message> = match icon {
+        Some(h) => image(h.clone()).width(40).height(40).content_fit(ContentFit::Cover).border_radius(8).into(),
+        None => container(icons::package(20.0, Color { a: 0.5, ..Color::WHITE })).center(40).style(theme::flat(Color { a: 0.1, ..Color::WHITE })).into(),
+    };
+    let label = if downloading == Some(hit.project_id.as_str()) {
+        "Installing..."
+    } else if installed {
+        "Installed"
+    } else {
+        "Install"
+    };
+    let b = lx(label, Look::Ghost, false, install);
+    let desc: String = hit.description.chars().take(110).collect();
+    container(
+        column![
+            row![icon, text(hit.title.as_str()).size(14).font(theme::SEMIBOLD).color(theme::TEXT).width(Fill), b]
+                .spacing(10)
+                .align_y(Alignment::Center),
+            text(desc).size(12).color(theme::TEXT_MUTED),
+        ]
+        .spacing(10),
+    )
+    .padding(14)
+    .width(Fill)
+    .height(Length::Fixed(128.0))
+    .style(theme::inst_card(false, false))
+    .into()
 }
 
 fn empty_msg<'a>(t: &'static str) -> Element<'a, Message> {
@@ -346,15 +383,6 @@ pub fn view<'a>(s: &'a State, inst: Option<&'a Instance>) -> Element<'a, Message
     let Some(inst) = inst else {
         return container(text("Instance not found.").color(theme::TEXT_MUTED)).center(Fill).into();
     };
-
-    let back = button(
-        row![icons::chevron_left(14.0, theme::TEXT_MUTED), text("Back to Instances").size(13).color(theme::TEXT_MUTED)]
-            .spacing(4)
-            .align_y(Alignment::Center),
-    )
-    .padding([4, 6])
-    .style(theme::plain_icon_button)
-    .on_press(Message::TabSelected(crate::Tab::Instances));
 
     let primary: Element<'a, Message> = if s.running {
         let b = button(text("Kill").size(14).font(theme::BOLD).color(Color::from_rgb(1.0, 0.333, 0.333)))
@@ -389,8 +417,16 @@ pub fn view<'a>(s: &'a State, inst: Option<&'a Instance>) -> Element<'a, Message
     ]
     .spacing(6);
 
-    let mut header_col = column![
-        back,
+    let mut header_col = column![].spacing(10);
+    if s.embedded {
+        header_col = header_col.push(
+            button(row![icons::chevron_left(14.0, theme::TEXT_MUTED), text("Back to Instances").size(13).color(theme::TEXT_MUTED)].spacing(4).align_y(Alignment::Center))
+                .padding([4, 6])
+                .style(theme::plain_icon_button)
+                .on_press(Message::TabSelected(crate::Tab::Instances)),
+        );
+    }
+    header_col = header_col.push(
         row![
             heading.width(Fill),
             row![
@@ -402,8 +438,7 @@ pub fn view<'a>(s: &'a State, inst: Option<&'a Instance>) -> Element<'a, Message
         ]
         .spacing(16)
         .align_y(Alignment::Center),
-    ]
-    .spacing(10);
+    );
     if let Some(e) = &s.error {
         header_col = header_col.push(text(e.as_str()).size(13).color(theme::RED_SOFT));
     } else if let Some(n) = &s.notice {
@@ -816,40 +851,13 @@ fn browser<'a>(s: &'a State, k: Kind) -> Element<'a, Message> {
             Kind::Shaders => "No shaders found.",
         }))
     } else {
-        let names: Vec<&str> = f.installed.iter().map(|m| m.filename.as_str()).collect();
         let cards: Vec<Element<'a, Message>> = f
             .results
             .iter()
             .map(|hit| {
-                let published = f.published.get(&hit.project_id).map(Vec::as_slice).unwrap_or(&[]);
-                let installed = leather_core::modrinth::has_installed_file(&names, published);
-                let icon: Element<'a, Message> = match f.icons.get(&hit.project_id) {
-                    Some(h) => image(h.clone()).width(40).height(40).content_fit(ContentFit::Cover).border_radius(8).into(),
-                    None => container(icons::package(20.0, Color { a: 0.5, ..Color::WHITE })).center(40).style(theme::flat(Color { a: 0.1, ..Color::WHITE })).into(),
-                };
-                let label = if f.downloading.as_deref() == Some(hit.project_id.as_str()) {
-                    "Installing..."
-                } else if installed {
-                    "Installed"
-                } else {
-                    "Install"
-                };
-                let b = lx(label, Look::Ghost, false, (f.downloading.is_none() && !installed).then(|| Message::Manager(win, Msg::Install(k, hit.project_id.clone()))));
-                let desc: String = hit.description.chars().take(110).collect();
-                container(
-                    column![
-                        row![icon, text(hit.title.as_str()).size(14).font(theme::SEMIBOLD).color(theme::TEXT).width(Fill), b]
-                            .spacing(10)
-                            .align_y(Alignment::Center),
-                        text(desc).size(12).color(theme::TEXT_MUTED),
-                    ]
-                    .spacing(10),
-                )
-                .padding(14)
-                .width(Fill)
-                .height(Length::Fixed(128.0))
-                .style(theme::inst_card(false, false))
-                .into()
+                let installed = f.installed_projects.contains(&hit.project_id);
+                let install = (f.downloading.is_none() && !installed).then(|| Message::Manager(win, Msg::Install(k, hit.project_id.clone())));
+                browser_card(hit, f.icons.get(&hit.project_id), installed, f.downloading.as_deref(), install)
             })
             .collect();
         scroll_box(container(card_grid(cards)).padding(iced::Padding { right: 12.0, ..Default::default() }).into())
