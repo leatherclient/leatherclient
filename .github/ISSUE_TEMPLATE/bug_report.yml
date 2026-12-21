@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Open a public issue here to report a bug. If you have a fix, open a PR and link it to this issue (e.g. `Closes #<number>`).
-        **Security vulnerabilities:** Do **not** post them publicly — email `hi@leatherclient.net` instead (see `SECURITY.md`).
+        **Security vulnerabilities:** Do **not** post them publicly - email `hi@leatherclient.net` instead (see `SECURITY.md`).
 
   - type: dropdown
     id: component

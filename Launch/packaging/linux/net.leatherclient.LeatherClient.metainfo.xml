@@ -59,7 +59,7 @@
     <release version="1.2.0" date="2026-11-30">
       <description>
         <p>
-          Our biggest launcher update yet — Leather Client has been completely rebuilt from the ground up as a native Rust app powered by Iced and Skia. No more browser engine under the hood.
+          Our biggest launcher update yet - Leather Client has been completely rebuilt from the ground up as a native Rust app powered by Iced and Skia. No more browser engine under the hood.
         </p>
         <ul>
           <li>100% native Iced + Rust rewrite: launches almost instantly, uses way less RAM, and feels buttery smooth everywhere.</li>

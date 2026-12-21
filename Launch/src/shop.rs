@@ -216,7 +216,7 @@ pub fn view<'a>(s: &'a State, owned: &'a [String], balance: Option<i64>, images:
     }
     let currency = s.data.as_ref().and_then(|d| d.currency.clone()).unwrap_or_else(|| "Leather Coins".into());
     let sub = if s.view == View::Shop { "Bought items land in your Cosmetic Locker straight away" } else { "Grouped items at a discount" };
-    let chip = container(text(format!("{} {}", balance.map(|b| b.to_string()).unwrap_or_else(|| "—".into()), currency)).size(11).font(theme::BOLD).color(theme::TEXT_MUTED))
+    let chip = container(text(format!("{} {}", balance.map(|b| b.to_string()).unwrap_or_else(|| "-".into()), currency)).size(11).font(theme::BOLD).color(theme::TEXT_MUTED))
         .padding([3, 9])
         .style(|_| container::Style {
             background: Some(iced::Background::Color(Color { a: 0.05, ..Color::WHITE })),

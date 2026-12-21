@@ -200,7 +200,7 @@ pub fn account<'a>(
         hairline(),
         row_item("Discord", d_el),
         hairline(),
-        row_item("Network data", text(format!("{owned} cosmetics · {} coins", balance.map(|b| b.to_string()).unwrap_or_else(|| "—".into()))).size(11).font(theme::BOLD).color(theme::TEXT).into()),
+        row_item("Network data", text(format!("{owned} cosmetics · {} coins", balance.map(|b| b.to_string()).unwrap_or_else(|| "-".into()))).size(11).font(theme::BOLD).color(theme::TEXT).into()),
     ]);
     let action = |title: &'a str, blurb: &'a str, label: &'a str, danger: bool, msg: Message| -> Element<'a, Message> {
         container(
@@ -263,7 +263,7 @@ pub fn plus<'a>(x: &'a Extra) -> Element<'a, Message> {
     let Some(p) = &x.plus else {
         return container(text("Loading Leather Plus…").color(theme::TEXT_MUTED)).center_x(Fill).padding(60).into();
     };
-    let date = |ms: Option<i64>| ms.and_then(chrono::DateTime::from_timestamp_millis).map(|t| t.with_timezone(&chrono::Local).format("%-m/%-d/%Y").to_string()).unwrap_or_else(|| "—".into());
+    let date = |ms: Option<i64>| ms.and_then(chrono::DateTime::from_timestamp_millis).map(|t| t.with_timezone(&chrono::Local).format("%-m/%-d/%Y").to_string()).unwrap_or_else(|| "-".into());
     let busy = x.plus_busy;
     if p.active {
         let paid = p.source.as_deref() == Some("paid");
@@ -272,7 +272,7 @@ pub fn plus<'a>(x: &'a Extra) -> Element<'a, Message> {
                 column![
                     text("LEATHER PLUS").size(11).font(theme::EXTRA_BOLD).color(gold()),
                     text("Your membership is active").size(25).font(theme::BOLD).color(theme::TEXT),
-                    text(if paid { format!("{} LC per 30 days", p.price_coins) } else { "Complimentary admin award — no LC charged.".to_string() }).color(theme::TEXT_MUTED),
+                    text(if paid { format!("{} LC per 30 days", p.price_coins) } else { "Complimentary admin award - no LC charged.".to_string() }).color(theme::TEXT_MUTED),
                 ]
                 .spacing(6)
                 .width(Fill),
@@ -412,7 +412,7 @@ pub fn support<'a>(x: &'a Extra) -> Element<'a, Message> {
             thread = thread.push(text_editor(&x.reply).placeholder("Write a reply…").on_action(|a| Message::NetworkMore(Msg::Reply(a))).height(110).padding(11));
             thread = thread.push(btn("Send reply".into(), true, (!x.support_busy && !x.reply.text().trim().is_empty()).then(|| Message::NetworkMore(Msg::SendReply))));
         } else {
-            thread = thread.push(text("Completed — replies are disabled. Open a new ticket if you need more help.").size(13).color(theme::TEXT_MUTED));
+            thread = thread.push(text("Completed - replies are disabled. Open a new ticket if you need more help.").size(13).color(theme::TEXT_MUTED));
         }
         col = col.push(container(thread).padding(20).width(Fill).style(theme::flat_card(Color::from_rgb(0.106, 0.114, 0.129))));
     } else {

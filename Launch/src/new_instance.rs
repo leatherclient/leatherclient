@@ -404,7 +404,7 @@ fn import_leather_tab<'a>(s: &'a State) -> Element<'a, Message> {
         col = col.push(text(format!("Looking for {} instances…", s.import_source)).size(13).color(theme::TEXT_MUTED));
     }
     if !other && !s.import_scanning && !s.import_candidates.is_empty() {
-        let opts: Vec<Opt> = s.import_candidates.iter().map(|c| Opt { value: c.path.clone(), label: format!("{} — {} — {}", c.name, c.version.clone().unwrap_or_else(|| "version unknown".into()), c.loader) }).collect();
+        let opts: Vec<Opt> = s.import_candidates.iter().map(|c| Opt { value: c.path.clone(), label: format!("{} - {} - {}", c.name, c.version.clone().unwrap_or_else(|| "version unknown".into()), c.loader) }).collect();
         let sel = opts.iter().find(|o| o.value == s.import_folder).cloned();
         col = col.push(column![
             text("Instance").size(13).color(theme::TEXT_MUTED),

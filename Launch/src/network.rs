@@ -612,17 +612,6 @@ fn badge_placeholder<'a>(color: Color, size: f32) -> Element<'a, Message> {
         .into()
 }
 
-/// A soft top-to-bottom colour wash used behind the art, so a badge's own colour reads even when
-/// the icon itself is thin or dark.
-fn wash(top: Color, bottom: Color) -> iced::Background {
-    iced::Background::Gradient(
-        iced::gradient::Linear::new(iced::Radians(std::f32::consts::FRAC_PI_2))
-            .add_stop(0.0, top)
-            .add_stop(1.0, bottom)
-            .into(),
-    )
-}
-
 fn badge_card<'a>(s: &'a State, b: &'a Badge, w: f32) -> Element<'a, Message> {
     let owned = s.inv.owned_badges.contains(&b.id);
     let equipped = s.inv.equipped_badge == b.id;
@@ -647,7 +636,7 @@ fn badge_card<'a>(s: &'a State, b: &'a Badge, w: f32) -> Element<'a, Message> {
         .height(w)
         .clip(true)
         .style(move |_| container::Style {
-            background: Some(wash(Color { a: if equipped { 0.22 } else { 0.13 }, ..color }, Color { a: 0.0, ..color })),
+            background: Some(iced::Background::Color(Color { a: if equipped { 0.05 } else { 0.03 }, ..Color::WHITE })),
             border: iced::Border {
                 color: if equipped { Color { a: 0.65, ..color } } else if owned { Color { a: 0.14, ..Color::WHITE } } else { Color { a: 0.06, ..Color::WHITE } },
                 width: if equipped { 1.5 } else { 1.0 },
@@ -694,7 +683,7 @@ fn cape_tile<'a>(s: &'a State, item: Option<&'a str>, label: String, w: f32) -> 
     let art: Element<'a, Message> = match item.and_then(|i| s.images.get(&format!("/assets/back-papers/{i}.png"))) {
         Some(h) => image(h.clone())
             .width(Fill)
-            .height(Length::Fixed(stage_h - 16.0))
+            .height(Length::Fixed(stage_h))
             .content_fit(ContentFit::Contain)
             .filter_method(iced::widget::image::FilterMethod::Nearest)
             .into(),
@@ -702,29 +691,22 @@ fn cape_tile<'a>(s: &'a State, item: Option<&'a str>, label: String, w: f32) -> 
             .spacing(4)
             .align_x(Alignment::Center)
             .into(),
-        None => container(icons::image_off(22.0, Color { a: 0.25, ..Color::WHITE })).center(Fill).height(stage_h - 16.0).into(),
+        None => container(icons::image_off(22.0, Color { a: 0.25, ..Color::WHITE })).center(Fill).height(stage_h).into(),
     };
 
     let mut layers: Vec<Element<'a, Message>> = vec![container(art).center(Fill).height(stage_h).into()];
     if on {
-        layers.push(pin_tag("EQUIPPED", theme::brand(), theme::brand_ink()));
+        layers.push(
+            container(tag("EQUIPPED", theme::brand(), theme::brand_ink()))
+                .width(Fill)
+                .height(Fill)
+                .align_x(Alignment::End)
+                .align_y(Alignment::Start)
+                .padding(iced::Padding { top: 10.0, right: 18.0, ..Default::default() })
+                .into(),
+        );
     }
-    let stage = container(stack(layers))
-        .width(Fill)
-        .height(stage_h)
-        .clip(true)
-        .style(move |_| container::Style {
-            background: Some(wash(
-                if on { Color { a: 0.10, ..theme::brand() } } else { Color { a: 0.055, ..Color::WHITE } },
-                Color { a: 0.0, ..Color::BLACK },
-            )),
-            border: iced::Border {
-                color: if on { theme::brand_line() } else { Color { a: 0.08, ..Color::WHITE } },
-                width: if on { 1.5 } else { 1.0 },
-                radius: iced::border::radius(theme::r(10.0)),
-            },
-            ..Default::default()
-        });
+    let stage = container(stack(layers)).width(Fill).height(stage_h).clip(true);
 
     let col = column![
         stage,

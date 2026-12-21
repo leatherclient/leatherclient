@@ -68,7 +68,7 @@ function explain(missing) {
     '1. Click **Edit** on your PR description.',
     '2. Replace every `< ... >` placeholder with real text.',
     '3. Tick each required box by changing `[ ]` to `[x]`.',
-    '4. Save the description — the checks will rerun automatically and this comment will update.',
+    '4. Save the description - the checks will rerun automatically and this comment will update.',
     '',
     '**Still needed:**',
     ...missing.map(m => `- [ ] ${m}`),

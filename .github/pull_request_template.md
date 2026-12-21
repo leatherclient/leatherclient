@@ -11,7 +11,7 @@
 < Describe what changed and why >
 
 ## How was it tested?
-<!-- List the OS, launcher/Minecraft version, and what you ran or clicked. Example: "Windows 11, Minecraft 1.21.11 — launched a Leather instance and opened Settings." -->
+<!-- List the OS, launcher/Minecraft version, and what you ran or clicked. Example: "Windows 11, Minecraft 1.21.11 - launched a Leather instance and opened Settings." -->
 < OS, version, and steps tested >
 
 ## AI Usage Disclosure (Required)
