@@ -12,6 +12,7 @@ Cargo.lock
 build/
 out/
 *.class
+run/
 .idea/
 *.iml
 

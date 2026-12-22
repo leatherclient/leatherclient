@@ -24,29 +24,7 @@ public final class ConfigMigration {
     public static void upgrade(JsonObject raw) {
         int version = raw.has("configVersion") ? raw.get("configVersion").getAsInt() : 0;
         if (version < 1) renameObfuscatedKeys(raw);
-        if (version < 2) mergeKitModules(raw);
         raw.addProperty("configVersion", Math.max(version, CURRENT_VERSION));
-    }
-
-    // Save Kit and Sort Kit became one Loadout module, which keeps both keybinds and is on if either was bound.
-    private static void mergeKitModules(JsonObject raw) {
-        if (!raw.has("modules") || !raw.get("modules").isJsonObject()) return;
-        JsonObject modules = raw.getAsJsonObject("modules");
-        int saveKey = keybind(modules.remove("Save Kit Loadout"));
-        int loadKey = keybind(modules.remove("Sort Kit Loadout"));
-        if (saveKey <= 0 && loadKey <= 0) return;
-        JsonObject loadout = new JsonObject();
-        loadout.addProperty("x", 0);
-        loadout.addProperty("y", 0);
-        loadout.addProperty("enabled", true);
-        loadout.addProperty("keybind", saveKey);
-        modules.add("Loadout", loadout);
-        raw.addProperty("loadoutLoadKey", loadKey);
-    }
-
-    private static int keybind(JsonElement module) {
-        if (module == null || !module.isJsonObject() || !module.getAsJsonObject().has("keybind")) return -1;
-        return module.getAsJsonObject().get("keybind").getAsInt();
     }
 
     private static void renameObfuscatedKeys(JsonObject raw) {

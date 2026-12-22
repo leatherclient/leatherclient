@@ -87,30 +87,7 @@ public class LeatherConfig {
         public boolean[][] crosshairGrid = new boolean[7][7];
         public int crosshairColor = 0xFFFFFFFF;
         public int crosshairSize = 2;
-        public int loadoutLoadKey = -1;
-        // Item registry id per hotbar slot (0-8), null where no loadout item is recorded.
-        public String[] hotbarLoadout = new String[9];
-    }
 
-    public static String[] getHotbarLoadout() {
-        if (configInstance.hotbarLoadout == null || configInstance.hotbarLoadout.length != 9) {
-            configInstance.hotbarLoadout = new String[9];
-        }
-        return configInstance.hotbarLoadout;
-    }
-
-    public static void setHotbarLoadout(String[] loadout) {
-        configInstance.hotbarLoadout = loadout;
-        markDirty();
-    }
-
-    public static int getLoadoutLoadKey() {
-        return configInstance == null ? -1 : configInstance.loadoutLoadKey;
-    }
-
-    public static void setLoadoutLoadKey(int key) {
-        if (configInstance != null) configInstance.loadoutLoadKey = key;
-        markDirty();
     }
 
     public static boolean isSuperDuperFastMode() {
@@ -323,7 +300,7 @@ public class LeatherConfig {
             if (config != null) {
                 if (config.modules == null) config.modules = new HashMap<>();
                 if (config.windows == null) config.windows = new HashMap<>();
-                if (config.hotbarLoadout == null || config.hotbarLoadout.length != 9) config.hotbarLoadout = new String[9];
+
                 if (!ConfigMigration.isCrosshairGrid(config.crosshairGrid)) config.crosshairGrid = null; // keep the module's default
                 // Saved before the "picked by the player" flags existed: a non-default value can only have come from them.
                 if (!raw.has("cornerRadiusSet")) config.cornerRadiusSet = config.cornerRadius != 4;

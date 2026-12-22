@@ -75,24 +75,6 @@ class ConfigMigrationTest {
     }
 
     @Test
-    void mergesTheOldKitModulesIntoLoadout() {
-        LeatherConfig.ConfigData c = read("{\"modules\":{\"Save Kit Loadout\":{\"x\":0,\"y\":0,\"enabled\":false,\"keybind\":71},"
-            + "\"Sort Kit Loadout\":{\"x\":0,\"y\":0,\"enabled\":false,\"keybind\":72}}}");
-        assertFalse(c.modules.containsKey("Save Kit Loadout"));
-        assertFalse(c.modules.containsKey("Sort Kit Loadout"));
-        assertTrue(c.modules.get("Loadout").enabled);
-        assertEquals(71, c.modules.get("Loadout").keybind);
-        assertEquals(72, c.loadoutLoadKey);
-    }
-
-    @Test
-    void unboundKitModulesLeaveLoadoutOff() {
-        LeatherConfig.ConfigData c = read("{\"modules\":{\"Save Kit Loadout\":{\"x\":0,\"y\":0,\"enabled\":false,\"keybind\":-1}}}");
-        assertFalse(c.modules.containsKey("Loadout"));
-        assertFalse(c.modules.containsKey("Save Kit Loadout"));
-    }
-
-    @Test
     void onlyAcceptsSevenBySevenCrosshairs() {
         assertTrue(ConfigMigration.isCrosshairGrid(new boolean[7][7]));
         assertFalse(ConfigMigration.isCrosshairGrid(new boolean[16][16]));
