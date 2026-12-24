@@ -229,7 +229,7 @@ fn custom_tab<'a>(s: &'a State) -> Element<'a, Message> {
     let loader_ids: [&'static str; 4] = ["none", "fabric", "forge", "neoforge"];
     let current: Option<&'static str> = loader_ids.iter().copied().find(|l| *l == s.loader);
     let loaders = loader_ids.iter().copied().fold(column![].spacing(10), |c, l| {
-        let name = if l == "none" { "None".to_string() } else { format!("{}{}", &l[..1].to_uppercase(), &l[1..]) };
+        let name = if l == "none" { "None".to_string() } else { format!("{}{}", l[..1].to_uppercase(), &l[1..]) };
         c.push(radio(name, l, current, |v| Message::NewInstance(Msg::Loader(v.to_string()))).size(14).text_size(13).style(theme::violet_radio))
     });
     let side = column![
@@ -380,7 +380,7 @@ fn modrinth_tab<'a>(s: &'a State) -> Element<'a, Message> {
 }
 
 fn supported(c: &LauncherImportCandidate, versions: &[(String, String)]) -> bool {
-    c.loader == "Fabric" && c.version.as_deref().map_or(false, |v| versions.iter().any(|(lv, _)| lv == v))
+    c.loader == "Fabric" && c.version.as_deref().is_some_and(|v| versions.iter().any(|(lv, _)| lv == v))
 }
 
 fn import_leather_tab<'a>(s: &'a State) -> Element<'a, Message> {
@@ -439,7 +439,7 @@ fn import_leather_tab<'a>(s: &'a State) -> Element<'a, Message> {
     if !s.import_error.is_empty() {
         col = col.push(text(s.import_error.as_str()).size(13).color(theme::RED_SOFT));
     }
-    let ok = !s.import_folder.trim().is_empty() && !s.import_busy && chosen.map_or(true, |c| supported(c, &s.leather_versions));
+    let ok = !s.import_folder.trim().is_empty() && !s.import_busy && chosen.is_none_or(|c| supported(c, &s.leather_versions));
     let go = button(text(if s.import_busy { "Importing…" } else { "Import to Leather" }).size(14).font(theme::BOLD)).padding([9, 15]).style(theme::lx_button(true));
     col = col.push(if ok { go.on_press(Message::NewInstance(Msg::RunImport)) } else { go });
     scrollable(col).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(8).scroller_width(6).margin(0))).style(theme::scroll).height(Fill).into()

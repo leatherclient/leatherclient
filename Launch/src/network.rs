@@ -107,7 +107,6 @@ pub struct State {
     pub badges: Vec<Badge>,
     pub inv: Inventory,
     pub images: HashMap<String, image::Handle>,
-    pub status: String,
     pub extra: crate::network_more::Extra,
     pub shop: crate::shop::State,
 }
@@ -182,12 +181,13 @@ fn legal_blocks(html: &str) -> Vec<(bool, String)> {
 }
 
 fn legal_view<'a>(html: &'static str) -> Element<'a, Message> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<Vec<(usize, &'static [(bool, String)])>>> = std::sync::OnceLock::new();
+    type LegalCache = std::sync::OnceLock<std::sync::Mutex<Vec<(usize, &'static [(bool, String)])>>>;
+    static CACHE: LegalCache = std::sync::OnceLock::new();
     let ptr = html.as_ptr() as usize;
     let blocks: &'static [(bool, String)] = {
         let mut map = CACHE.get_or_init(|| std::sync::Mutex::new(Vec::new())).lock().unwrap();
         if let Some((_, b)) = map.iter().find(|(p, _)| *p == ptr) {
-            *b
+            b
         } else {
             let parsed: &'static [(bool, String)] = Box::leak(legal_blocks(html).into_boxed_slice());
             map.push((ptr, parsed));
@@ -269,7 +269,7 @@ pub fn view<'a>(s: &'a State, active: Option<&'a Account>) -> Element<'a, Messag
         .width(Fill)
         .style(theme::panel)
         .into()
-    } else if s.linked.is_some() && !s.terms.as_ref().map_or(false, |t| t.accepted) {
+    } else if s.linked.is_some() && !s.terms.as_ref().is_some_and(|t| t.accepted) {
         consent(s)
     } else if let Some(((name, ltype), acc)) = s
         .linked
@@ -416,7 +416,7 @@ fn main_view<'a>(s: &'a State) -> Element<'a, Message> {
         Tab::Account => crate::network_more::account(
             s.account_avatar.as_ref(),
             s.linked.as_ref().map(|l| l.0.as_str()).unwrap_or(""),
-            s.linked.as_ref().map_or(true, |l| l.1 == "msa"),
+            s.linked.as_ref().is_none_or(|l| l.1 == "msa"),
             s.user.as_ref().map(|u| u.username.as_str()).unwrap_or(""),
             s.user_avatar.as_ref(),
             s.inv.items.len(),
@@ -829,7 +829,7 @@ pub async fn fetch_badge(base: String, fill: String, outline: String, color: Col
     let fill = ::image::load_from_memory(&fill_png).ok()?.to_rgba8();
     let (w, h) = fill.dimensions();
     let outline = ::image::imageops::resize(&::image::load_from_memory(&outline_png).ok()?.to_rgba8(), w, h, ::image::imageops::FilterType::Lanczos3);
-    let tint = [(color.r * 255.0) as f32, (color.g * 255.0) as f32, (color.b * 255.0) as f32];
+    let tint = [color.r * 255.0, color.g * 255.0, color.b * 255.0];
     let mut out = Vec::with_capacity((w * h * 4) as usize);
     for (f, o) in fill.pixels().zip(outline.pixels()) {
         let fa = f[3] as f32 / 255.0;

@@ -1,11 +1,15 @@
 //! "Change skin" flow opened from the Accounts tab: pick a 64×64 PNG, spin the
 //! 3D preview, then Okay uploads it to Mojang's official skin API (or Cancel backs out).
-use crate::{settings, theme, Message};
-use iced::widget::{button, column, container, image, mouse_area, row, space, text};
+use crate::{icons, theme, Message};
+use iced::widget::{button, column, container, image, mouse_area, row, scrollable, space, text, text_input};
 use iced::{Alignment, Color, Element, Fill, Length, Task};
-use std::path::Path;
+use serde::{Deserialize, Serialize};
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Model {
     #[default]
     Classic,
@@ -19,19 +23,77 @@ impl Model {
             Model::Slim => "slim",
         }
     }
+
+    fn label(self) -> &'static str {
+        match self {
+            Model::Classic => "Classic",
+            Model::Slim => "Slim",
+        }
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct SkinIndex {
+    skins: Vec<SkinEntry>,
+    #[serde(default)]
+    worn_id: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct SkinEntry {
+    id: String,
+    name: String,
+    model: Model,
+    #[serde(default)]
+    favorite: bool,
+}
+
+#[derive(Clone)]
+struct PendingSkin {
+    png: Vec<u8>,
+    rgba: Vec<u8>,
+    name: String,
+    model: Model,
+    favorite: bool,
+    preview: image::Handle,
+}
+
+#[derive(Clone)]
+struct SavedSkin {
+    id: String,
+    name: String,
+    model: Model,
+    favorite: bool,
+    png: Vec<u8>,
+    rgba: Vec<u8>,
+    preview: image::Handle,
 }
 
 #[derive(Default)]
 pub struct State {
     account: Option<leather_core::Account>,
-    path: Option<String>,
+    png: Option<Vec<u8>>,
+    name: String,
     skin: Option<Vec<u8>>,
     model: Model,
     preview: Option<image::Handle>,
     yaw: f32,
     pitch: f32,
+    target_yaw: f32,
+    target_pitch: f32,
     dragging: bool,
     last_cursor: Option<(f32, f32)>,
+    rendering: bool,
+    render_dirty: bool,
+    render_gen: u64,
+    library: Vec<SavedSkin>,
+    selected_id: Option<String>,
+    pending: Option<PendingSkin>,
+    modal_error: String,
+    renaming: bool,
+    rename_value: String,
+    confirm_delete: bool,
+    worn_id: Option<String>,
     pub open: bool,
     pub busy: bool,
     pub error: String,
@@ -44,19 +106,103 @@ pub enum Msg {
     Open,
     Change,
     Picked(Option<String>),
+    PendingInput(String),
+    PendingFavorite,
+    PendingModel(Model),
+    PendingConfirm,
+    PendingCancel,
+    Select(String),
     Model(Model),
-    Tick,
+    StartRename,
+    RenameInput(String),
+    RenameSubmit,
+    RenameCancel,
+    ToggleFavorite,
+    Delete,
+    ConfirmDelete,
+    CancelDelete,
     DragStart,
     DragEnd,
     DragMove(f32, f32),
+    AnimTick,
+    Rendered(u64, image::Handle),
     Okay,
     Uploaded(Result<(String, String), String>),
     Cancel,
 }
 
+fn skins_dir(launcher_dir: &Path) -> PathBuf {
+    launcher_dir.join("skins")
+}
+
+fn skin_id(png: &[u8]) -> String {
+    let mut h = DefaultHasher::new();
+    png.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+fn valid_skin_id(id: &str) -> bool {
+    id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn decode_skin(png: &[u8]) -> Result<Vec<u8>, String> {
+    let img = ::image::load_from_memory(png).map_err(|e| format!("Could not read image: {e}"))?.to_rgba8();
+    if img.dimensions() != (64, 64) {
+        let (w, h) = img.dimensions();
+        return Err(format!("Skin must be a 64×64 PNG (this one is {w}×{h})."));
+    }
+    Ok(img.into_raw())
+}
+
+fn load_library(launcher_dir: &Path) -> Vec<SavedSkin> {
+    let dir = skins_dir(launcher_dir);
+    let index: SkinIndex = leather_core::load_json(&dir.join("index.json"));
+    let mut skins: Vec<SavedSkin> = index
+        .skins
+        .into_iter()
+        .filter(|e| valid_skin_id(&e.id))
+        .filter_map(|e| {
+            let png = std::fs::read(dir.join(format!("{}.png", e.id))).ok()?;
+            let rgba = decode_skin(&png).ok()?;
+            let preview = render_preview(&rgba, e.model, -0.35, 0.25);
+            Some(SavedSkin { id: e.id, name: e.name, model: e.model, favorite: e.favorite, png, rgba, preview })
+        })
+        .collect();
+    skins.sort_by_key(|s| !s.favorite);
+    skins
+}
+
+// shortcut: metadata edits rewrite skins/index.json in place with no undo; fine for a single local launcher.
+fn edit_index(launcher_dir: &Path, f: impl FnOnce(&mut SkinIndex)) -> Result<(), String> {
+    let dir = skins_dir(launcher_dir);
+    let mut index: SkinIndex = leather_core::load_json(&dir.join("index.json"));
+    f(&mut index);
+    leather_core::save_json(&dir.join("index.json"), &index, "saved skins")
+}
+
+fn remember_skin(launcher_dir: &Path, png: &[u8], name: &str, model: Model, favorite: bool) -> Result<(), String> {
+    let dir = skins_dir(launcher_dir);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create skins folder: {e}"))?;
+    let id = skin_id(png);
+    std::fs::write(dir.join(format!("{id}.png")), png).map_err(|e| format!("Could not save skin file: {e}"))?;
+    let mut index: SkinIndex = leather_core::load_json(&dir.join("index.json"));
+    if let Some(e) = index.skins.iter_mut().find(|e| e.id == id) {
+        e.name = name.to_string();
+        e.model = model;
+        e.favorite = favorite;
+    } else {
+        index.skins.push(SkinEntry { id, name: name.to_string(), model, favorite });
+    }
+    leather_core::save_json(&dir.join("index.json"), &index, "saved skins")
+}
+
 impl State {
-    pub fn needs_tick(&self) -> bool {
-        self.open && self.skin.is_some() && !self.dragging
+    pub fn is_dragging(&self) -> bool {
+        self.dragging
+    }
+
+    pub fn is_animating(&self) -> bool {
+        self.skin.is_some() && (self.dragging || (self.target_yaw - self.yaw).abs() > 0.0005 || (self.target_pitch - self.pitch).abs() > 0.0005)
     }
 
     fn pick_dialog() -> Task<Message> {
@@ -74,25 +220,77 @@ impl State {
     }
 
     fn refresh_preview(&mut self) {
+        self.target_yaw = self.yaw;
+        self.target_pitch = self.pitch;
+        self.render_gen += 1;
+        self.render_dirty = false;
         if let Some(skin) = &self.skin {
             let handle = render_preview(skin, self.model, self.yaw, self.pitch);
             self.preview = Some(handle);
         }
     }
 
-    fn clear_skin(&mut self) {
-        self.path = None;
-        self.skin = None;
-        self.preview = None;
-        self.yaw = 0.0;
-        self.pitch = 0.25;
-        self.dragging = false;
-        self.last_cursor = None;
+    fn start_render(&mut self) -> Task<Message> {
+        if self.rendering {
+            self.render_dirty = true;
+            return Task::none();
+        }
+        let Some(skin) = self.skin.clone() else { return Task::none() };
+        self.rendering = true;
+        self.render_dirty = false;
+        self.render_gen += 1;
+        let gen = self.render_gen;
+        let model = self.model;
+        let (yaw, pitch) = (self.yaw, self.pitch);
+        Task::perform(
+            async move { render_preview(&skin, model, yaw, pitch) },
+            move |handle| Message::Skin(Msg::Rendered(gen, handle)),
+        )
     }
 
-    pub fn update(&mut self, msg: Msg, account: Option<&leather_core::Account>, discord_token: Option<&str>) -> Task<Message> {
+    fn clear_skin(&mut self) {
+        self.png = None;
+        self.name.clear();
+        self.skin = None;
+        self.preview = None;
+        self.selected_id = None;
+        self.yaw = 0.0;
+        self.pitch = 0.25;
+        self.target_yaw = self.yaw;
+        self.target_pitch = self.pitch;
+        self.dragging = false;
+        self.last_cursor = None;
+        self.render_gen += 1;
+        self.render_dirty = false;
+        self.pending = None;
+        self.modal_error.clear();
+        self.renaming = false;
+        self.rename_value.clear();
+        self.confirm_delete = false;
+    }
+
+    fn select(&mut self, id: &str) -> bool {
+        let Some(item) = self.library.iter().find(|x| x.id == id).cloned() else { return false };
+        self.clear_skin();
+        self.selected_id = Some(item.id);
+        self.name = item.name;
+        self.model = item.model;
+        self.png = Some(item.png);
+        self.skin = Some(item.rgba);
+        self.yaw = -0.35;
+        self.pitch = 0.25;
+        self.target_yaw = self.yaw;
+        self.target_pitch = self.pitch;
+        self.preview = Some(item.preview);
+        true
+    }
+
+    pub fn update(&mut self, msg: Msg, account: Option<&leather_core::Account>, discord_token: Option<&str>, launcher_dir: &Path) -> Task<Message> {
         match msg {
             Msg::Open => {
+                if self.busy {
+                    return Task::none();
+                }
                 self.notice.clear();
                 self.error.clear();
                 let Some(acc) = account.cloned() else { return Task::none() };
@@ -103,54 +301,261 @@ impl State {
                     return Task::none();
                 }
                 self.account = Some(acc);
-                self.open = false;
+                self.open = true;
                 self.busy = false;
+                let index: SkinIndex = leather_core::load_json(&skins_dir(launcher_dir).join("index.json"));
+                self.library = load_library(launcher_dir);
+                self.worn_id = index.worn_id.filter(|id| self.library.iter().any(|s| &s.id == id));
                 self.clear_skin();
                 self.model = Model::Classic;
-                Self::pick_dialog()
+                if let Some(id) = self.worn_id.clone() {
+                    self.select(&id);
+                }
+                Task::none()
             }
             Msg::Change => {
                 if self.busy {
                     return Task::none();
                 }
+                self.notice.clear();
+                self.error.clear();
                 Self::pick_dialog()
             }
             Msg::Picked(Some(path)) => {
                 self.error.clear();
-                match load_skin(Path::new(&path)) {
+                self.notice.clear();
+                let png = match std::fs::read(&path) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        self.error = format!("Could not read skin file: {e}");
+                        return Task::none();
+                    }
+                };
+                match decode_skin(&png) {
                     Ok(skin) => {
-                        self.skin = Some(skin);
-                        self.path = Some(path);
-                        self.yaw = 0.0;
-                        self.pitch = 0.25;
-                        self.dragging = false;
-                        self.last_cursor = None;
-                        self.refresh_preview();
+                        let name = Path::new(&path)
+                            .file_stem()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_else(|| "Skin".into());
+                        let preview = render_preview(&skin, Model::Classic, -0.35, 0.25);
+                        self.pending = Some(PendingSkin {
+                            png,
+                            rgba: skin,
+                            name: name.chars().take(32).collect(),
+                            model: Model::Classic,
+                            favorite: false,
+                            preview,
+                        });
+                        self.modal_error.clear();
+                        self.renaming = false;
+                        self.confirm_delete = false;
                         self.open = true;
+                        return Task::batch([
+                            iced::widget::operation::focus("skin-pending-name"),
+                            iced::widget::operation::select_all("skin-pending-name"),
+                        ]);
                     }
                     Err(e) => {
                         self.error = e;
-                        self.clear_skin();
                         self.open = true;
                     }
                 }
                 Task::none()
             }
             Msg::Picked(None) => Task::none(),
+            Msg::PendingInput(value) => {
+                if let Some(p) = &mut self.pending {
+                    p.name = value.chars().take(32).collect();
+                }
+                self.modal_error.clear();
+                Task::none()
+            }
+            Msg::PendingFavorite => {
+                if let Some(p) = &mut self.pending {
+                    p.favorite = !p.favorite;
+                }
+                Task::none()
+            }
+            Msg::PendingModel(model) => {
+                if let Some(p) = &mut self.pending {
+                    p.model = model;
+                    p.preview = render_preview(&p.rgba, model, -0.35, 0.25);
+                }
+                Task::none()
+            }
+            Msg::PendingConfirm => {
+                let Some(p) = self.pending.as_ref() else { return Task::none() };
+                let name = p.name.trim().to_string();
+                if name.is_empty() {
+                    self.modal_error = "Skin name cannot be empty.".into();
+                    return Task::none();
+                }
+                let Some(p) = self.pending.take() else { return Task::none() };
+                if let Err(e) = remember_skin(launcher_dir, &p.png, &name, p.model, p.favorite) {
+                    self.pending = Some(p);
+                    self.modal_error = e;
+                    return Task::none();
+                }
+                let id = skin_id(&p.png);
+                self.library = load_library(launcher_dir);
+                self.clear_skin();
+                if self.select(&id) {
+                    self.open = true;
+                }
+                self.error.clear();
+                self.notice.clear();
+                Task::none()
+            }
+            Msg::PendingCancel => {
+                self.pending = None;
+                self.modal_error.clear();
+                Task::none()
+            }
+            Msg::Select(id) => {
+                if self.busy {
+                    return Task::none();
+                }
+                self.error.clear();
+                self.notice.clear();
+                if self.select(&id) {
+                    self.open = true;
+                }
+                Task::none()
+            }
             Msg::Model(model) => {
+                if self.busy {
+                    return Task::none();
+                }
                 self.model = model;
                 self.refresh_preview();
                 Task::none()
             }
-            Msg::Tick => {
-                if self.open && !self.dragging && self.skin.is_some() {
-                    self.yaw = (self.yaw + 0.028) % std::f32::consts::TAU;
-                    self.refresh_preview();
+            Msg::StartRename => {
+                if self.busy {
+                    return Task::none();
                 }
+                let Some(item) = self.selected_id.as_deref().and_then(|id| self.library.iter().find(|i| i.id == id)) else {
+                    return Task::none();
+                };
+                self.renaming = true;
+                self.rename_value = item.name.clone();
+                self.confirm_delete = false;
+                self.modal_error.clear();
+                Task::batch([
+                    iced::widget::operation::focus("skin-rename"),
+                    iced::widget::operation::select_all("skin-rename"),
+                ])
+            }
+            Msg::RenameInput(value) => {
+                self.rename_value = value.chars().take(32).collect();
+                self.modal_error.clear();
+                Task::none()
+            }
+            Msg::RenameSubmit => {
+                if !self.renaming || self.busy {
+                    return Task::none();
+                }
+                let name = self.rename_value.trim().to_string();
+                if name.is_empty() {
+                    self.modal_error = "Skin name cannot be empty.".into();
+                    return Task::none();
+                }
+                let Some(id) = self.selected_id.clone() else { return Task::none() };
+                if let Err(e) = edit_index(launcher_dir, |index| {
+                    if let Some(e) = index.skins.iter_mut().find(|e| e.id == id) {
+                        e.name = name.clone();
+                    }
+                }) {
+                    self.modal_error = e;
+                    return Task::none();
+                }
+                if let Some(item) = self.library.iter_mut().find(|i| i.id == id) {
+                    item.name = name.clone();
+                }
+                self.name = name;
+                self.renaming = false;
+                self.confirm_delete = false;
+                self.modal_error.clear();
+                self.error.clear();
+                Task::none()
+            }
+            Msg::RenameCancel => {
+                self.renaming = false;
+                self.rename_value.clear();
+                self.modal_error.clear();
+                Task::none()
+            }
+            Msg::ToggleFavorite => {
+                if self.busy {
+                    return Task::none();
+                }
+                let Some(id) = self.selected_id.clone() else { return Task::none() };
+                let Some(favorite) = self.library.iter().find(|i| i.id == id).map(|i| !i.favorite) else { return Task::none() };
+                if let Err(e) = edit_index(launcher_dir, |index| {
+                    if let Some(e) = index.skins.iter_mut().find(|e| e.id == id) {
+                        e.favorite = favorite;
+                    }
+                }) {
+                    self.error = e;
+                    return Task::none();
+                }
+                if let Some(item) = self.library.iter_mut().find(|i| i.id == id) {
+                    item.favorite = favorite;
+                }
+                self.library.sort_by_key(|s| !s.favorite);
+                self.confirm_delete = false;
+                Task::none()
+            }
+            Msg::Delete => {
+                if self.busy || self.selected_id.is_none() {
+                    return Task::none();
+                }
+                self.confirm_delete = true;
+                self.renaming = false;
+                self.modal_error.clear();
+                Task::none()
+            }
+            Msg::ConfirmDelete => {
+                if self.busy {
+                    return Task::none();
+                }
+                let Some(id) = self.selected_id.clone() else {
+                    self.confirm_delete = false;
+                    return Task::none();
+                };
+                if let Err(e) = edit_index(launcher_dir, |index| {
+                    index.skins.retain(|e| e.id != id);
+                    if index.worn_id.as_deref() == Some(id.as_str()) {
+                        index.worn_id = None;
+                    }
+                }) {
+                    self.error = e;
+                    self.confirm_delete = false;
+                    return Task::none();
+                }
+                if valid_skin_id(&id) {
+                    let _ = std::fs::remove_file(skins_dir(launcher_dir).join(format!("{id}.png")));
+                }
+                self.library.retain(|s| s.id != id);
+                if self.worn_id.as_deref() == Some(id.as_str()) {
+                    self.worn_id = None;
+                }
+                self.clear_skin();
+                self.error.clear();
+                self.notice.clear();
+                if let Some(next) = self.library.first().map(|s| s.id.clone()) {
+                    self.select(&next);
+                }
+                Task::none()
+            }
+            Msg::CancelDelete => {
+                self.confirm_delete = false;
                 Task::none()
             }
             Msg::DragStart => {
                 self.dragging = true;
+                self.target_yaw = self.yaw;
+                self.target_pitch = self.pitch;
                 self.last_cursor = None;
                 Task::none()
             }
@@ -161,12 +566,36 @@ impl State {
             }
             Msg::DragMove(x, y) => {
                 if self.dragging {
-                    if let Some((lx, ly)) = self.last_cursor {
-                        self.yaw -= (x - lx) * 0.012;
-                        self.pitch = (self.pitch + (y - ly) * 0.008).clamp(-0.5, 1.0);
-                        self.refresh_preview();
+                    let prev = self.last_cursor.replace((x, y));
+                    if let Some((lx, ly)) = prev {
+                        self.target_yaw -= (x - lx) * 0.010;
+                        self.target_pitch = (self.target_pitch + (y - ly) * 0.006).clamp(-0.5, 1.0);
                     }
-                    self.last_cursor = Some((x, y));
+                }
+                Task::none()
+            }
+            Msg::AnimTick => {
+                let dy = self.target_yaw - self.yaw;
+                let dp = self.target_pitch - self.pitch;
+                if dy.abs() < 0.0005 && dp.abs() < 0.0005 {
+                    if self.yaw != self.target_yaw || self.pitch != self.target_pitch {
+                        self.yaw = self.target_yaw;
+                        self.pitch = self.target_pitch;
+                        return self.start_render();
+                    }
+                    return Task::none();
+                }
+                self.yaw += dy * 0.3;
+                self.pitch += dp * 0.3;
+                self.start_render()
+            }
+            Msg::Rendered(gen, handle) => {
+                self.rendering = false;
+                if gen == self.render_gen {
+                    self.preview = Some(handle);
+                }
+                if self.render_dirty {
+                    return self.start_render();
                 }
                 Task::none()
             }
@@ -175,14 +604,14 @@ impl State {
                     return Task::none();
                 }
                 let Some(acc) = self.account.clone() else { return Task::none() };
-                let Some(path) = self.path.clone() else { return Task::none() };
+                let Some(png) = self.png.clone() else { return Task::none() };
                 let model = self.model.key().to_string();
                 let token = discord_token.map(str::to_string);
                 self.busy = true;
                 self.error.clear();
+                self.notice.clear();
                 Task::perform(
                     async move {
-                        let png = std::fs::read(&path).map_err(|e| format!("Could not read skin file: {e}"))?;
                         if acc.account_type == "msa" || acc.account_type == "microsoft" {
                             leather_core::upload_minecraft_skin(&acc.uuid, &acc.account_type, &model, &png).await?;
                         } else {
@@ -201,15 +630,37 @@ impl State {
                 self.busy = false;
                 match result {
                     Ok((name, account_type)) => {
-                        self.open = false;
-                        self.clear_skin();
-                        self.error.clear();
-                        self.notice = if account_type == "msa" || account_type == "microsoft" {
-                            format!("Skin updated on Mojang for {name}.")
-                        } else {
-                            format!("Custom skin saved for {name}.")
-                        };
-                        self.notice_ok = true;
+                        let skin_name = if self.name.is_empty() { name.clone() } else { self.name.clone() };
+                        let favorite = self.library.iter().any(|s| Some(&s.id) == self.selected_id.as_ref() && s.favorite);
+                        let save_result = self
+                            .png
+                            .clone()
+                            .map(|png| remember_skin(launcher_dir, &png, &skin_name, self.model, favorite))
+                            .unwrap_or(Ok(()));
+                        match save_result {
+                            Ok(()) => {
+                                self.library = load_library(launcher_dir);
+                                let id = self.png.as_deref().map(skin_id);
+                                self.clear_skin();
+                                if let Some(id) = id {
+                                    self.worn_id = Some(id.clone());
+                                    if let Err(e) = edit_index(launcher_dir, |index| index.worn_id = Some(id.clone())) {
+                                        self.error = e;
+                                    }
+                                    self.select(&id);
+                                }
+                                self.open = true;
+                                self.notice = if account_type == "msa" || account_type == "microsoft" {
+                                    format!("Skin updated on Mojang for {name}.")
+                                } else {
+                                    format!("Custom skin saved for {name}.")
+                                };
+                                self.notice_ok = true;
+                            }
+                            Err(e) => {
+                                self.error = format!("Skin applied, but could not save it to your library: {e}");
+                            }
+                        }
                     }
                     Err(e) => self.error = e,
                 }
@@ -226,15 +677,6 @@ impl State {
             }
         }
     }
-}
-
-fn load_skin(path: &Path) -> Result<Vec<u8>, String> {
-    let img = ::image::open(path).map_err(|e| format!("Could not read image: {e}"))?.to_rgba8();
-    if img.dimensions() != (64, 64) {
-        let (w, h) = img.dimensions();
-        return Err(format!("Skin must be a 64×64 PNG (this one is {w}×{h})."));
-    }
-    Ok(img.into_raw())
 }
 
 // ---------------------------------------------------------------------------
@@ -346,8 +788,10 @@ fn build_faces(model: Model) -> Vec<Face> {
     faces
 }
 
-const FB_W: u32 = 320;
-const FB_H: u32 = 480;
+// shortcut: preview rasterizes on a background worker at 240x360 and is redrawn at most every
+// 16 ms with smoothed drag rotation; move to a GPU renderer if a higher resolution or frame rate is needed.
+const FB_W: u32 = 240;
+const FB_H: u32 = 360;
 
 fn render_preview(skin: &[u8], model: Model, yaw: f32, pitch: f32) -> image::Handle {
     let faces = build_faces(model);
@@ -356,9 +800,9 @@ fn render_preview(skin: &[u8], model: Model, yaw: f32, pitch: f32) -> image::Han
 
     let (sy, cy) = yaw.sin_cos();
     let (sp, cp) = pitch.sin_cos();
-    let scale = 12.8f32;
+    let scale = 9.6f32;
     let cx = FB_W as f32 * 0.5;
-    let base_y = 440.0f32;
+    let base_y = 330.0f32;
     let center_y = 16.0f32;
 
     let transform = |p: [f32; 3]| -> [f32; 3] {
@@ -383,23 +827,11 @@ fn render_preview(skin: &[u8], model: Model, yaw: f32, pitch: f32) -> image::Han
             continue;
         }
         let mut pts = [[0.0f32; 3]; 4]; // screen x, screen y, depth
-        for i in 0..4 {
-            let t = transform(face.corners[i]);
-            pts[i] = [cx + t[0] * scale, base_y - t[1] * scale, t[2]];
+        for (pt, corner) in pts.iter_mut().zip(face.corners) {
+            let t = transform(corner);
+            *pt = [cx + t[0] * scale, base_y - t[1] * scale, t[2]];
         }
-        let p = |i: usize| -> [f32; 2] { [pts[i][0], pts[i][1]] };
         let uvs = face.uv;
-        let px_screen: [[f32; 2]; 4] = [p(0), p(1), p(2), p(3)];
-        let edge = |a: [f32; 2], b: [f32; 2], px: f32, py: f32| -> f32 {
-            (b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0])
-        };
-        let tri_dir = |a: [f32; 2], b: [f32; 2], c: [f32; 2]| -> f32 {
-            (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-        };
-        let mut tri_area = [0.0f32; 2];
-        for (ti, &(a, b, c)) in [(0, 1, 2), (0, 2, 3)].iter().enumerate() {
-            tri_area[ti] = tri_dir(px_screen[a], px_screen[b], px_screen[c]);
-        }
 
         let mut min_x = pts[0][0].min(pts[1][0]).min(pts[2][0]).min(pts[3][0]).floor().max(0.0) as i32;
         let mut max_x = pts[0][0].max(pts[1][0]).max(pts[2][0]).max(pts[3][0]).ceil().min((FB_W - 1) as f32) as i32;
@@ -413,26 +845,58 @@ fn render_preview(skin: &[u8], model: Model, yaw: f32, pitch: f32) -> image::Han
             continue;
         }
 
+        // Precompute linear barycentric weights per triangle so the inner loop only adds.
+        let mut tri_ok = [false; 2];
+        let mut tri_idx = [[0usize; 3]; 2];
+        let mut w0_coef = [[0.0f32; 3]; 2]; // dx, dy, const
+        let mut w1_coef = [[0.0f32; 3]; 2];
+        for (ti, &(a, b, c)) in [(0usize, 1usize, 2usize), (0, 2, 3)].iter().enumerate() {
+            let pa = [pts[a][0], pts[a][1]];
+            let pb = [pts[b][0], pts[b][1]];
+            let pc = [pts[c][0], pts[c][1]];
+            let d = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
+            if d.abs() < 1e-6 {
+                continue;
+            }
+            let inv = 1.0 / d;
+            tri_ok[ti] = true;
+            tri_idx[ti] = [a, b, c];
+            w0_coef[ti] = [
+                -(pc[1] - pb[1]) * inv,
+                (pc[0] - pb[0]) * inv,
+                ((pc[1] - pb[1]) * pb[0] - (pc[0] - pb[0]) * pb[1]) * inv,
+            ];
+            w1_coef[ti] = [
+                (pc[1] - pa[1]) * inv,
+                (pa[0] - pc[0]) * inv,
+                ((pa[1] - pc[1]) * pc[0] - (pa[0] - pc[0]) * pc[1]) * inv,
+            ];
+        }
+
         for py in min_y..=max_y {
+            let fy = py as f32 + 0.5;
+            let fx0 = min_x as f32 + 0.5;
+            let mut cur_w0 = [w0_coef[0][0] * fx0 + w0_coef[0][1] * fy + w0_coef[0][2], w0_coef[1][0] * fx0 + w0_coef[1][1] * fy + w0_coef[1][2]];
+            let mut cur_w1 = [w1_coef[0][0] * fx0 + w1_coef[0][1] * fy + w1_coef[0][2], w1_coef[1][0] * fx0 + w1_coef[1][1] * fy + w1_coef[1][2]];
             for px in min_x..=max_x {
-                let fx = px as f32 + 0.5;
-                let fy = py as f32 + 0.5;
-                let mut hit: Option<(usize, f32, f32, f32)> = None;
-                for (ti, &(a, b, c)) in [(0, 1, 2), (0, 2, 3)].iter().enumerate() {
-                    let d = tri_area[ti];
-                    if d.abs() < 1e-6 {
+                let mut hit: Option<(usize, usize, usize, f32, f32, f32)> = None;
+                for (ti, (&ok, idx)) in tri_ok.iter().zip(tri_idx.iter()).enumerate() {
+                    if !ok {
                         continue;
                     }
-                    let w0 = edge(px_screen[b], px_screen[c], fx, fy) / d;
-                    let w1 = edge(px_screen[c], px_screen[a], fx, fy) / d;
-                    let w2 = edge(px_screen[a], px_screen[b], fx, fy) / d;
+                    let w0 = cur_w0[ti];
+                    let w1 = cur_w1[ti];
+                    let w2 = 1.0 - w0 - w1;
                     if w0 >= -0.001 && w1 >= -0.001 && w2 >= -0.001 {
-                        hit = Some((ti, w0, w1, w2));
+                        hit = Some((idx[0], idx[1], idx[2], w0, w1, w2));
                         break;
                     }
                 }
-                let Some((ti, w0, w1, w2)) = hit else { continue };
-                let (a, b, c) = if ti == 0 { (0, 1, 2) } else { (0, 2, 3) };
+                cur_w0[0] += w0_coef[0][0];
+                cur_w0[1] += w0_coef[1][0];
+                cur_w1[0] += w1_coef[0][0];
+                cur_w1[1] += w1_coef[1][0];
+                let Some((a, b, c, w0, w1, w2)) = hit else { continue };
                 let u = w0 * uvs[a][0] + w1 * uvs[b][0] + w2 * uvs[c][0];
                 let v = w0 * uvs[a][1] + w1 * uvs[b][1] + w2 * uvs[c][1];
                 let depth_val = w0 * pts[a][2] + w1 * pts[b][2] + w2 * pts[c][2];
@@ -463,128 +927,401 @@ fn render_preview(skin: &[u8], model: Model, yaw: f32, pitch: f32) -> image::Han
         }
     }
 
-    // Downsample 2× (box filter, premultiplied) to 120×180.
-    let ow = FB_W / 2;
-    let oh = FB_H / 2;
-    let mut out = vec![0u8; (ow * oh * 4) as usize];
-    for y in 0..oh {
-        for x in 0..ow {
-            let mut r = 0.0f32;
-            let mut g = 0.0f32;
-            let mut b = 0.0f32;
-            let mut a = 0.0f32;
-            for dy in 0..2 {
-                for dx in 0..2 {
-                    let c = color[((y * 2 + dy) * FB_W + (x * 2 + dx)) as usize];
-                    r += c[0];
-                    g += c[1];
-                    b += c[2];
-                    a += c[3];
-                }
-            }
-            r *= 0.25;
-            g *= 0.25;
-            b *= 0.25;
-            a *= 0.25;
-            let oi = ((y * ow + x) * 4) as usize;
-            if a > 0.001 {
-                out[oi] = ((r / a).clamp(0.0, 1.0) * 255.0).round() as u8;
-                out[oi + 1] = ((g / a).clamp(0.0, 1.0) * 255.0).round() as u8;
-                out[oi + 2] = ((b / a).clamp(0.0, 1.0) * 255.0).round() as u8;
-                out[oi + 3] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
-            }
+    let mut out = vec![0u8; (FB_W * FB_H * 4) as usize];
+    let (chunks, _) = out.as_chunks_mut::<4>();
+    for (c, px) in color.iter().zip(chunks) {
+        let a = c[3];
+        if a > 0.001 {
+            px[0] = ((c[0] / a).clamp(0.0, 1.0) * 255.0).round() as u8;
+            px[1] = ((c[1] / a).clamp(0.0, 1.0) * 255.0).round() as u8;
+            px[2] = ((c[2] / a).clamp(0.0, 1.0) * 255.0).round() as u8;
+            px[3] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
         }
     }
-    image::Handle::from_rgba(ow, oh, out)
+    image::Handle::from_rgba(FB_W, FB_H, out)
 }
 
-pub fn modal(s: &State) -> Option<Element<'_, Message>> {
-    if !s.open {
-        return None;
+fn short_name(name: &str) -> String {
+    if name.chars().count() > 16 {
+        format!("{}…", name.chars().take(15).collect::<String>())
+    } else {
+        name.to_string()
     }
-    let name = s.account.as_ref().map(|a| a.username.as_str()).unwrap_or("");
+}
+
+pub fn view(s: &State) -> Element<'_, Message> {
+    let account = s.account.as_ref().map_or("", |a| a.username.as_str());
     let model_pill = |label: &'static str, on: bool, model: Model| -> Element<'static, Message> {
-        let style: fn(&iced::Theme, button::Status) -> button::Style =
-            if on { |t, st| theme::segment(true)(t, st) } else { theme::lx_button_ghost };
-        button(text(label).size(12).font(theme::MEDIUM).color(if on { theme::ink_on(theme::brand()) } else { theme::TEXT }))
-            .padding([6, 12])
-            .style(style)
+        button(text(label).size(12).font(theme::MEDIUM))
+            .padding([5, 16])
+            .style(theme::segment(on))
             .on_press(Message::Skin(Msg::Model(model)))
             .into()
     };
 
-    let preview: Element<'_, Message> = match &s.preview {
-        Some(h) => {
-            let img: Element<'_, Message> = image(h.clone()).width(180).height(270).content_fit(iced::ContentFit::Contain).into();
-            mouse_area(img)
-                .on_press(Message::Skin(Msg::DragStart))
-                .on_release(Message::Skin(Msg::DragEnd))
-                .on_exit(Message::Skin(Msg::DragEnd))
-                .on_move(|p: iced::Point| Message::Skin(Msg::DragMove(p.x, p.y)))
-                .into()
-        }
-        None => container(text("").size(14)).width(180).height(270).into(),
-    };
+    let current_name = if s.name.is_empty() { "Nothing selected".to_string() } else { short_name(&s.name) };
+    let wearing_current = s.preview.is_some()
+        && s.selected_id.is_some()
+        && s.selected_id == s.worn_id
+        && s.library.iter().any(|i| Some(&i.id) == s.selected_id.as_ref() && i.model == s.model);
 
-    let file_name = s
-        .path
-        .as_deref()
-        .and_then(|p| Path::new(p).file_name())
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "No file selected".into());
-    let change_btn: Element<'_, Message> = if s.busy {
-        button(text("Change").size(13).font(theme::MEDIUM)).padding([8, 14]).style(theme::lx_button_ghost).into()
+    let selected_saved = s.selected_id.as_deref().and_then(|id| s.library.iter().find(|i| i.id == id));
+    let mut title_row = row![text(current_name).size(16).font(theme::BOLD).color(theme::TEXT).wrapping(iced::widget::text::Wrapping::None)]
+        .spacing(2)
+        .align_y(Alignment::Center);
+    if let Some(item) = selected_saved {
+        let fav_color = if item.favorite { theme::brand() } else { theme::TEXT_MUTED };
+        title_row = title_row
+            .push(space::horizontal())
+            .push(
+                button(icons::pencil(14.0, theme::TEXT_MUTED))
+                    .padding(6)
+                    .style(theme::plain_icon_button)
+                    .on_press(Message::Skin(Msg::StartRename)),
+            )
+            .push(
+                button(icons::star(14.0, fav_color))
+                    .padding(6)
+                    .style(theme::plain_icon_button)
+                    .on_press(Message::Skin(Msg::ToggleFavorite)),
+            )
+            .push(
+                button(icons::trash(14.0, theme::TEXT_MUTED))
+                    .padding(6)
+                    .style(theme::plain_icon_button)
+                    .on_press(Message::Skin(Msg::Delete)),
+            );
+    }
+    let mut panel = column![title_row].spacing(10).width(Fill).height(Fill);
+    if let Some(h) = &s.preview {
+        let img: Element<'_, Message> = image(h.clone()).width(210).height(315).content_fit(iced::ContentFit::Contain).into();
+        let model_track = container(
+            row![
+                model_pill("Classic", s.model == Model::Classic, Model::Classic),
+                model_pill("Slim", s.model == Model::Slim, Model::Slim),
+            ]
+            .spacing(4),
+        )
+        .padding(3)
+        .style(theme::segment_track);
+        panel = panel
+            .push(container(mouse_area(img).on_press(Message::Skin(Msg::DragStart))).width(Fill).align_x(Alignment::Center))
+            .push(container(model_track).center_x(Fill));
+    }
+    if !s.notice.is_empty() {
+        if s.notice_ok {
+            panel = panel.push(
+                container(
+                    row![icons::check_circle(13.0, theme::GREEN), text(s.notice.as_str()).size(11).color(theme::GREEN)]
+                        .spacing(6)
+                        .align_y(Alignment::Center),
+                )
+                .center_x(Fill),
+            );
+        } else {
+            panel = panel.push(container(text(s.notice.as_str()).size(11).color(theme::RED_SOFT).align_x(Alignment::Center)).center_x(Fill));
+        }
+    }
+    if !s.error.is_empty() {
+        panel = panel.push(container(text(s.error.as_str()).size(11).color(theme::RED_SOFT).align_x(Alignment::Center)).center_x(Fill));
+    }
+    let footer: Option<Element<'_, Message>> = if s.busy {
+        Some(
+            button(text("Applying...").size(14).font(theme::BOLD).color(Color::BLACK).center().width(Fill))
+                .padding([9, 18])
+                .width(Fill)
+                .style(theme::white_button)
+                .into(),
+        )
+    } else if s.preview.is_some() && !wearing_current {
+        Some(
+            button(text("Apply skin").size(14).font(theme::BOLD).color(Color::BLACK).center().width(Fill))
+                .padding([9, 18])
+                .width(Fill)
+                .style(theme::white_button)
+                .on_press(Message::Skin(Msg::Okay))
+                .into(),
+        )
+    } else if wearing_current {
+        Some(
+            container(
+                row![icons::check_circle(14.0, theme::GREEN), text("Wearing").size(12).font(theme::MEDIUM).color(theme::GREEN)]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+            )
+            .center_x(Fill)
+            .into(),
+        )
     } else {
-        button(text("Change").size(13).font(theme::MEDIUM))
-            .padding([8, 14])
+        None
+    };
+    if let Some(footer) = footer {
+        panel = panel
+            .push(space::vertical())
+            .push(container(space::horizontal().height(1)).width(Fill).style(theme::flat(Color { a: 0.06, ..theme::TEXT })))
+            .push(container(footer).padding(iced::Padding { top: 14.0, ..Default::default() }));
+    }
+
+    let add_tile = container(
+        column![
+            icons::plus(28.0, if s.busy { theme::TEXT_MUTED } else { theme::TEXT }),
+            text("Add skin").size(12).font(theme::MEDIUM).color(if s.busy { theme::TEXT_MUTED } else { theme::TEXT }),
+        ]
+        .spacing(10)
+        .align_x(Alignment::Center),
+    )
+    .width(Length::Fixed(152.0))
+    .height(Length::Fixed(225.0))
+    .align_x(Alignment::Center)
+    .align_y(Alignment::Center)
+    .style(theme::inst_card(false, false));
+    let mut cards: Vec<Element<'_, Message>> = vec![if s.busy {
+        add_tile.into()
+    } else {
+        mouse_area(add_tile).on_press(Message::Skin(Msg::Change)).into()
+    }];
+    for item in &s.library {
+        let selected = s.selected_id.as_deref() == Some(item.id.as_str());
+        let worn = s.worn_id.as_deref() == Some(item.id.as_str());
+        let card = container(
+            column![
+                container(image(item.preview.clone()).width(100).height(150).content_fit(iced::ContentFit::Contain))
+                    .width(Fill)
+                    .height(160)
+                    .align_x(Alignment::Center)
+                    .align_y(Alignment::Center)
+                    .style(theme::flat(Color { a: 0.25, ..Color::BLACK })),
+                text(short_name(&item.name)).size(12).font(theme::MEDIUM).color(theme::TEXT),
+                row![
+                    icons::star(11.0, if item.favorite { theme::brand() } else { Color { a: 0.0, ..Color::WHITE } }),
+                    text(item.model.label()).size(11).color(theme::TEXT_MUTED),
+                    space::horizontal(),
+                    if worn { text("Wearing").size(10).font(theme::BOLD).color(theme::GREEN) } else { text("").size(10) },
+                ]
+                .spacing(4)
+                .align_y(Alignment::Center),
+            ]
+            .spacing(8),
+        )
+        .padding(10)
+        .width(Length::Fixed(152.0))
+        .style(theme::inst_card(selected, false));
+        cards.push(mouse_area(card).on_press(Message::Skin(Msg::Select(item.id.clone()))).into());
+    }
+
+    let count = s.library.len();
+    let count_line = match count {
+        0 => "No saved skins yet".to_string(),
+        1 => "1 saved skin".to_string(),
+        n => format!("{n} saved skins"),
+    };
+    let grid: Element<'_, Message> = scrollable(
+        container(row(cards).spacing(12).wrap().vertical_spacing(12))
+            .padding(iced::Padding { right: 12.0, ..Default::default() }),
+    )
+    .style(theme::scroll)
+    .height(Fill)
+    .into();
+
+    let back: Element<'_, Message> = if s.busy {
+        button(text("Back").size(13).font(theme::MEDIUM)).padding([7, 12]).style(theme::lx_button_ghost).into()
+    } else {
+        button(text("Back").size(13).font(theme::MEDIUM))
+            .padding([7, 12])
             .style(theme::lx_button_ghost)
-            .on_press(Message::Skin(Msg::Change))
+            .on_press(Message::Skin(Msg::Cancel))
             .into()
     };
 
-    let side = column![
-        row![
-            container(text(file_name).size(12).color(theme::TEXT_MUTED)).width(Fill),
-            change_btn,
+    let header = row![
+        back,
+        column![
+            text("Skin changer").size(22).font(theme::BOLD).color(theme::TEXT),
+            if account.is_empty() { text("").size(11) } else { text(format!("for {account}")).size(11).color(theme::TEXT_MUTED) },
         ]
-        .spacing(10)
-        .align_y(Alignment::Center)
-        .width(Fill),
-        row![
-            model_pill("Classic", s.model == Model::Classic, Model::Classic),
-            model_pill("Slim", s.model == Model::Slim, Model::Slim),
-        ]
-        .spacing(6),
-        text("Drag to rotate").size(11).color(theme::TEXT_MUTED),
+        .spacing(2),
+    ]
+    .spacing(14)
+    .align_y(Alignment::Center)
+    .width(Fill);
+
+    let library_col = column![
+        text(count_line).size(12).color(theme::TEXT_MUTED),
+        grid,
     ]
     .spacing(10)
-    .width(Length::Fixed(300.0));
+    .width(Fill)
+    .height(Fill);
 
-    let mut col = column![
-        row![
-            text("Change skin?").size(22).font(theme::BOLD).color(theme::TEXT),
-            if name.is_empty() { text("").size(12) } else { text(format!("for {name}")).size(12).color(theme::TEXT_MUTED) },
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
-        container(row![preview, side].spacing(24).align_y(Alignment::Center)).center_x(Fill),
+    let body = row![
+        container(panel).width(Length::Fixed(300.0)).height(Fill).padding(20).style(theme::setting_card),
+        library_col,
     ]
-    .spacing(12)
-    .align_x(Alignment::Start);
-    if !s.error.is_empty() {
-        col = col.push(text(s.error.as_str()).size(13).color(theme::RED_SOFT));
+    .spacing(20)
+    .height(Fill);
+
+    let page: Element<'_, Message> = container(column![header, body].spacing(18))
+        .padding(28)
+        .width(Fill)
+        .height(Fill)
+        .style(theme::app_background)
+        .into();
+
+    let dim = || theme::flat(Color { a: 0.7, ..Color::BLACK });
+    let overlay: Option<Element<'_, Message>> = if let Some(p) = &s.pending {
+        let preview: Element<'_, Message> = container(image(p.preview.clone()).width(130).height(195).content_fit(iced::ContentFit::Contain))
+            .width(150)
+            .height(215)
+            .align_x(Alignment::Center)
+            .align_y(Alignment::Center)
+            .style(theme::flat(Color { a: 0.35, ..Color::BLACK }))
+            .into();
+        let pending_pill = |label: &'static str, on: bool, model: Model| -> Element<'static, Message> {
+            let style: fn(&iced::Theme, button::Status) -> button::Style =
+                if on { |t, st| theme::segment(true)(t, st) } else { theme::lx_button_ghost };
+            button(text(label).size(12).font(theme::MEDIUM).color(if on { theme::ink_on(theme::brand()) } else { theme::TEXT }))
+                .padding([6, 12])
+                .style(style)
+                .on_press(Message::Skin(Msg::PendingModel(model)))
+                .into()
+        };
+        let fav_color = if p.favorite { theme::brand() } else { theme::TEXT_MUTED };
+        let fav_label = if p.favorite { "Favorited" } else { "Favorite" };
+        let mut fields = column![
+            text("Skin name").size(11).font(theme::MEDIUM).color(theme::TEXT_MUTED),
+            text_input("Skin name", &p.name)
+                .id("skin-pending-name")
+                .on_input(|v| Message::Skin(Msg::PendingInput(v)))
+                .on_submit(Message::Skin(Msg::PendingConfirm))
+                .size(13)
+                .padding([9, 11])
+                .style(theme::lx_input)
+                .width(Fill),
+            text("Model").size(11).font(theme::MEDIUM).color(theme::TEXT_MUTED),
+            row![
+                pending_pill("Classic", p.model == Model::Classic, Model::Classic),
+                pending_pill("Slim", p.model == Model::Slim, Model::Slim),
+            ]
+            .spacing(6),
+            button(row![icons::star(13.0, fav_color), text(fav_label).size(12).font(theme::MEDIUM).color(theme::TEXT)].spacing(6).align_y(Alignment::Center))
+                .padding([8, 12])
+                .style(theme::lx_button_ghost)
+                .on_press(Message::Skin(Msg::PendingFavorite)),
+        ]
+        .spacing(9)
+        .width(Fill);
+        if !s.modal_error.is_empty() {
+            fields = fields.push(text(s.modal_error.as_str()).size(12).color(theme::RED_SOFT));
+        }
+        let modal = column![
+            text("Add skin").size(20).font(theme::BOLD).color(theme::TEXT),
+            row![preview, fields].spacing(18).align_y(Alignment::Start),
+            row![
+                space::horizontal(),
+                button(text("Cancel").size(13).font(theme::MEDIUM).color(theme::TEXT))
+                    .padding([8, 16])
+                    .style(theme::lx_button_ghost)
+                    .on_press(Message::Skin(Msg::PendingCancel)),
+                button(text("Save skin").size(13).font(theme::BOLD).color(Color::BLACK))
+                    .padding([8, 18])
+                    .style(theme::white_button)
+                    .on_press(Message::Skin(Msg::PendingConfirm)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(18)
+        .width(500);
+        Some(
+            container(container(modal).padding(24).style(theme::modal_card))
+                .center(Fill)
+                .style(dim())
+                .into(),
+        )
+    } else if s.renaming {
+        let mut modal = column![
+            text("Rename skin").size(18).font(theme::BOLD).color(theme::TEXT),
+            text_input("Skin name", &s.rename_value)
+                .id("skin-rename")
+                .on_input(|v| Message::Skin(Msg::RenameInput(v)))
+                .on_submit(Message::Skin(Msg::RenameSubmit))
+                .size(13)
+                .padding([9, 11])
+                .style(theme::lx_input)
+                .width(Fill),
+        ]
+        .spacing(12)
+        .width(360);
+        if !s.modal_error.is_empty() {
+            modal = modal.push(text(s.modal_error.as_str()).size(12).color(theme::RED_SOFT));
+        }
+        let modal = modal.push(
+            row![
+                space::horizontal(),
+                button(text("Cancel").size(13).font(theme::MEDIUM).color(theme::TEXT))
+                    .padding([8, 16])
+                    .style(theme::lx_button_ghost)
+                    .on_press(Message::Skin(Msg::RenameCancel)),
+                button(text("Save").size(13).font(theme::BOLD).color(Color::BLACK))
+                    .padding([8, 18])
+                    .style(theme::white_button)
+                    .on_press(Message::Skin(Msg::RenameSubmit)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        );
+        Some(
+            container(container(modal).padding(22).style(theme::modal_card))
+                .center(Fill)
+                .style(dim())
+                .into(),
+        )
+    } else if s.confirm_delete {
+        let name = selected_saved.map_or_else(|| "this skin".to_string(), |i| short_name(&i.name));
+        let modal = column![
+            text("Delete skin?").size(18).font(theme::BOLD).color(theme::TEXT),
+            text(format!("Remove \"{name}\" from your saved skins? This can't be undone.")).size(13).color(theme::TEXT_MUTED),
+            row![
+                space::horizontal(),
+                button(text("Cancel").size(13).font(theme::MEDIUM).color(theme::TEXT))
+                    .padding([8, 16])
+                    .style(theme::lx_button_ghost)
+                    .on_press(Message::Skin(Msg::CancelDelete)),
+                button(text("Delete").size(13).font(theme::BOLD))
+                    .padding([8, 18])
+                    .style(theme::remove_button(true))
+                    .on_press(Message::Skin(Msg::ConfirmDelete)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(16)
+        .width(380);
+        Some(
+            container(container(modal).padding(22).style(theme::modal_card))
+                .center(Fill)
+                .style(dim())
+                .into(),
+        )
+    } else {
+        None
+    };
+
+    match overlay {
+        Some(o) => iced::widget::stack![page, iced::widget::opaque(o)].into(),
+        None => page,
     }
-    let cancel: Element<'_, Message> = if s.busy {
-        button(text("Cancel").size(14).font(theme::MEDIUM)).padding([9, 22]).style(theme::lx_button_ghost).into()
-    } else {
-        button(text("Cancel").size(14).font(theme::MEDIUM)).padding([9, 22]).style(theme::lx_button_ghost).on_press(Message::Skin(Msg::Cancel)).into()
-    };
-    let okay: Element<'_, Message> = if s.busy || s.preview.is_none() {
-        button(text(if s.busy { "Uploading..." } else { "Okay" }).size(14).font(theme::BOLD).color(Color::BLACK)).padding([9, 22]).style(theme::white_button).into()
-    } else {
-        button(text("Okay").size(14).font(theme::BOLD).color(Color::BLACK)).padding([9, 22]).style(theme::white_button).on_press(Message::Skin(Msg::Okay)).into()
-    };
-    col = col.push(row![space::horizontal(), cancel, okay].spacing(10).width(Fill));
-    Some(settings::modal(container(col).width(Length::Fixed(560.0))))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::valid_skin_id;
+
+    #[test]
+    fn skin_ids_are_strict_hex() {
+        assert!(valid_skin_id("0123456789abcdef"));
+        assert!(!valid_skin_id("../secret"));
+        assert!(!valid_skin_id("0123456789abcde"));
+        assert!(!valid_skin_id("0123456789abcdeg"));
+    }
+}

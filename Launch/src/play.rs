@@ -1,5 +1,5 @@
 //! Play tab: background art, instance info, and the launch button with its instance picker.
-use crate::theme;
+use crate::{news, theme};
 use crate::Message;
 use iced::widget::{button, column, container, image, row, stack, text};
 use iced::{Alignment, Color, Element, Fill, Length};
@@ -22,6 +22,8 @@ pub struct View<'a> {
     pub progress: f32,
     pub dropdown_open: bool,
     pub background: Option<&'a image::Handle>,
+    pub news: &'a news::Status,
+    pub show_news: bool,
 }
 
 fn loader_label(loader: &str) -> &str {
@@ -99,7 +101,7 @@ pub fn view<'a>(v: View<'a>) -> Element<'a, Message> {
         // `.version-dropdown`: opens ABOVE the launch row, min 260 wide, max 320 tall, scrolls.
         let mut items = column![].spacing(2);
         for inst in v.instances {
-            let selected = v.selected.map_or(false, |s| s.id == inst.id);
+            let selected = v.selected.is_some_and(|s| s.id == inst.id);
             let mut line = row![text(inst.name.clone()).size(14)].width(Fill);
             if selected {
                 line = line.push(iced::widget::space::horizontal()).push(text("✓").size(14));
@@ -145,6 +147,16 @@ pub fn view<'a>(v: View<'a>) -> Element<'a, Message> {
     let mut layers = stack![];
     if let Some(handle) = v.background {
         layers = layers.push(crate::cover::cover(handle.clone()));
+    }
+    if v.show_news {
+        layers = layers.push(
+            container(news::recent(v.news))
+                .width(Fill)
+                .height(Fill)
+                .padding(iced::Padding { left: 32.0, bottom: 32.0, ..Default::default() })
+                .align_x(Alignment::Start)
+                .align_y(Alignment::End),
+        );
     }
     layers = layers.push(foreground);
     if let Some(o) = overlay {

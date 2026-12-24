@@ -365,7 +365,7 @@ impl Launcher {
             Message::TabSelected(tab) => {
                 self.managers.remove(&self.main_id);
                 self.tab = tab;
-                if tab == Tab::News && matches!(self.news, news::Status::Idle) {
+                if (tab == Tab::News || (tab == Tab::Play && self.prefs.show_home_news)) && matches!(self.news, news::Status::Idle) {
                     return self.refresh_news();
                 }
                 if tab == Tab::Settings {
@@ -394,7 +394,7 @@ impl Launcher {
                 let account = self.active_account().cloned();
                 let token = self.net.token.clone();
                 let refresh_avatar = matches!(&msg, skin::Msg::Uploaded(Ok(_)));
-                let task = self.skin.update(msg, account.as_ref(), token.as_deref());
+                let task = self.skin.update(msg, account.as_ref(), token.as_deref(), &self.launcher_dir);
                 if refresh_avatar {
                     if let Some(acc) = account {
                         let id = acc.id.clone();
@@ -422,6 +422,7 @@ impl Launcher {
                     OpenManagerOnLaunch(b) => { self.prefs.open_manager_on_launch = b; true }
                     EmbeddedManager(b) => { self.prefs.embedded_instance_manager = b; true }
                     DisableManagerOverview(b) => { self.prefs.disable_instance_manager_overview = b; true }
+                    ShowHomeNews(b) => { self.prefs.show_home_news = b; true }
                     ManagerHeaderBottom(b) => { self.prefs.instance_manager_header_bottom = b; true }
                     Look(a) => { self.prefs.appearance = a; true }
                     LookLive(a) => { self.prefs.appearance = a; false }
@@ -767,7 +768,7 @@ impl Launcher {
                 if let Some(p) = self.prompt.take() {
                     let name = p.text.trim().to_string();
                     if p.action == settings::PromptAction::DeleteNetworkAccount {
-                        if p.must_match.map_or(false, |m| name != m) {
+                        if p.must_match.is_some_and(|m| name != m) {
                             return Task::none();
                         }
                         return self.net_delete_account();
@@ -861,7 +862,7 @@ impl Launcher {
                 }
                 return Task::perform(
                     async move { leather_core::delete_instance(State(&state), id).await },
-                    |r| Message::InstanceDeleted(r),
+                    Message::InstanceDeleted,
                 );
             }
             Message::InstanceDeleted(r) => {
@@ -1749,7 +1750,7 @@ impl Launcher {
     }
 
     fn net_refresh_inventory(&mut self) -> Task<Message> {
-        let accepted = self.net.terms.as_ref().map_or(false, |t| t.accepted);
+        let accepted = self.net.terms.as_ref().is_some_and(|t| t.accepted);
         match (&self.net.linked, accepted) {
             (Some((name, ty)), true) => {
                 let (n, t) = (name.clone(), ty.clone());
@@ -2761,7 +2762,7 @@ impl Launcher {
     fn net_load_extras(&mut self) -> Task<Message> {
         use network_more::Msg::*;
         let Some((token, name, ty)) = self.net_identity() else { return Task::none() };
-        if !self.net.terms.as_ref().map_or(false, |t| t.accepted) {
+        if !self.net.terms.as_ref().is_some_and(|t| t.accepted) {
             return Task::none();
         }
         let body = serde_json::json!({ "discordToken": token, "mcName": name, "accountType": ty });
@@ -3390,7 +3391,7 @@ impl Launcher {
             ),
             None => Task::none(),
         };
-        let news_task = if launcher.tab == Tab::News { Task::perform(news::fetch(), Message::NewsLoaded) } else { Task::none() };
+        let news_task = if launcher.tab == Tab::News || (launcher.tab == Tab::Play && launcher.prefs.show_home_news) { Task::perform(news::fetch(), Message::NewsLoaded) } else { Task::none() };
         let shot = if std::env::var_os("LEATHER_SHOT").is_some() {
             Task::perform(tokio::time::sleep(std::time::Duration::from_secs(4)), |_| Message::TakeShot)
         } else {
@@ -3640,8 +3641,22 @@ impl Launcher {
             Subscription::none()
         };
         let security_poll = iced::time::every(std::time::Duration::from_secs(120)).map(|_| Message::PollSecurityNotice);
-        let skin_spin = if self.skin.needs_tick() {
-            iced::time::every(std::time::Duration::from_millis(33)).map(|_| Message::Skin(skin::Msg::Tick))
+        let skin_drag = if self.skin.is_dragging() {
+            iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
+                    Some(Message::Skin(skin::Msg::DragMove(position.x, position.y)))
+                }
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))
+                | iced::Event::Mouse(iced::mouse::Event::CursorLeft) => {
+                    Some(Message::Skin(skin::Msg::DragEnd))
+                }
+                _ => None,
+            })
+        } else {
+            Subscription::none()
+        };
+        let skin_anim = if self.skin.is_animating() {
+            iced::time::every(std::time::Duration::from_millis(16)).map(|_| Message::Skin(skin::Msg::AnimTick))
         } else {
             Subscription::none()
         };
@@ -3653,7 +3668,8 @@ impl Launcher {
             anim,
             lightbox_keys,
             security_poll,
-            skin_spin,
+            skin_drag,
+            skin_anim,
             iced::window::close_events().map(Message::WindowClosed),
             iced::window::resize_events().map(|(id, size)| Message::WindowResized(id, size)),
         ])
@@ -3687,7 +3703,10 @@ impl Launcher {
             };
         }
         let manager_open = self.managers.contains_key(&self.main_id);
-        let body: Element<'_, Message> = match self.managers.get(&self.main_id) {
+        let body: Element<'_, Message> = if self.skin.open {
+            skin::view(&self.skin)
+        } else {
+            match self.managers.get(&self.main_id) {
             Some(m) => manager::view(m, self.instances.iter().find(|i| i.id == m.instance_id), !self.prefs.disable_instance_manager_overview, self.prefs.instance_manager_header_bottom),
             None => match self.tab {
                 Tab::Play => play::view(play::View {
@@ -3697,6 +3716,8 @@ impl Launcher {
                     progress: self.progress,
                     dropdown_open: self.dropdown_open,
                     background: self.background.as_ref(),
+                    news: &self.news,
+                    show_news: self.prefs.show_home_news,
                 }),
                 Tab::Dev => devtools::dev_view(&self.devtools, &self.instances),
                 Tab::Beta => devtools::beta_view(&self.devtools, &self.instances),
@@ -3733,9 +3754,20 @@ impl Launcher {
                     renaming: self.renaming.as_ref().map(|(i, t)| (i.as_str(), t.as_str())),
                 }),
             },
+            }
         };
 
         let badge = if self.dev { Some("DEV") } else if self.beta { Some("BETA") } else { None };
+        let can_change_skin = match self.active_account() {
+            Some(a) if a.account_type == "msa" || a.account_type == "microsoft" => true,
+            Some(a) => {
+                self.net.token.is_some()
+                    && self.net.linked.as_ref().is_some_and(|(name, ty)| {
+                        name.eq_ignore_ascii_case(&a.username) && (ty == "cracked" || ty == "offline")
+                    })
+            }
+            None => false,
+        };
         let titlebar = shell::titlebar(shell::TitleBar {
             window: self.main_id,
             account_chip: true,
@@ -3745,10 +3777,11 @@ impl Launcher {
             avatar: self.active_account.as_ref().and_then(|id| self.account_avatars.get(id)).or(self.avatar.as_ref()),
             badge,
             logo: &self.logo,
+            can_change_skin,
         });
         // Settings brings its own vertical sub-nav, so the main sidebar steps aside.
-        let content: Element<'_, Message> = if self.tab == Tab::Settings || manager_open {
-            body.into()
+        let content: Element<'_, Message> = if self.tab == Tab::Settings || manager_open || self.skin.open {
+            body
         } else {
             let sidebar = shell::sidebar(self.tab, self.dev, self.beta, self.prefs.mods_page_enabled);
             row![sidebar, body].height(Fill).into()
@@ -3767,8 +3800,6 @@ impl Launcher {
             Some(settings::prompt_modal(p))
         } else if let Some((msg, _)) = &self.confirm {
             Some(settings::confirm_modal(msg, self.confirm_label))
-        } else if let Some(m) = skin::modal(&self.skin) {
-            Some(m)
         } else if let Some(ni) = &self.new_instance {
             Some(new_instance::view(ni))
         } else if let Some(w) = &self.wizard {

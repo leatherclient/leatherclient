@@ -452,6 +452,8 @@ pub struct LauncherSettings {
     pub embedded_instance_manager: bool,
     /// Hide the Overview tab in the Instance Manager.
     pub disable_instance_manager_overview: bool,
+    /// Show the two latest news cards on the Play home screen.
+    pub show_home_news: bool,
     /// Put the Instance Manager's instance header and Launch actions at the bottom.
     pub instance_manager_header_bottom: bool,
     pub appearance: Appearance,
@@ -608,13 +610,14 @@ impl Default for LauncherSettings {
             open_manager_on_launch: false,
             embedded_instance_manager: true,
             disable_instance_manager_overview: false,
+            show_home_news: true,
             instance_manager_header_bottom: false,
             appearance: Appearance::default(),
         }
     }
 }
 
-pub fn load_settings(launcher_dir: &PathBuf) -> LauncherSettings {
+pub fn load_settings(launcher_dir: &Path) -> LauncherSettings {
     load_json(&launcher_dir.join("settings.json"))
 }
 
@@ -710,7 +713,7 @@ impl Default for DevSettings {
     }
 }
 
-pub fn load_dev_settings(launcher_dir: &PathBuf) -> DevSettings {
+pub fn load_dev_settings(launcher_dir: &Path) -> DevSettings {
     if !dev_mode() {
         return DevSettings { skip_mod_updates: false, ..DevSettings::default() };
     }
@@ -733,7 +736,7 @@ impl Default for BetaSettings {
     }
 }
 
-pub fn load_beta_settings(launcher_dir: &PathBuf) -> BetaSettings {
+pub fn load_beta_settings(launcher_dir: &Path) -> BetaSettings {
     if !beta::beta_mode() {
         return BetaSettings { disable_mod_updates: false };
     }
@@ -987,6 +990,7 @@ pub fn set_settings(state: State<'_, AppState>, settings: LauncherSettings) -> R
         open_manager_on_launch: settings.open_manager_on_launch,
         embedded_instance_manager: settings.embedded_instance_manager,
         disable_instance_manager_overview: settings.disable_instance_manager_overview,
+        show_home_news: settings.show_home_news,
         instance_manager_header_bottom: settings.instance_manager_header_bottom,
         appearance: settings.appearance,
     };
@@ -1317,11 +1321,10 @@ pub fn library_applies(lib: &Library) -> bool {
                     if os_matches {
                         dominated_by_allow = true;
                     }
-                } else if rule.action == "disallow" {
-                    if os_matches {
+                } else if rule.action == "disallow"
+                    && os_matches {
                         dominated_by_disallow = true;
                     }
-                }
             }
 
             // If there are allow rules, we need at least one to match
@@ -1405,7 +1408,7 @@ pub fn version_key(v: &str) -> Vec<u32> {
         .collect()
 }
 
-pub fn list_versions_internal(launcher_dir: &PathBuf) -> Vec<String> {
+pub fn list_versions_internal(launcher_dir: &Path) -> Vec<String> {
     let versions_dir = launcher_dir.join("versions");
     if !versions_dir.exists() {
         return Vec::new();
@@ -1415,7 +1418,7 @@ pub fn list_versions_internal(launcher_dir: &PathBuf) -> Vec<String> {
         for entry in entries.flatten() {
             if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
                 let name = entry.file_name().to_string_lossy().to_string();
-                let jar = entry.path().join(format!("{}.jar", &name));
+                let jar = entry.path().join(format!("{}.jar", name));
                 if jar.exists() {
                     versions.push(name);
                 }
@@ -1463,16 +1466,16 @@ pub struct AccountsConfig {
     pub active_account_id: Option<String>,
 }
 
-pub fn get_accounts_path(launcher_dir: &PathBuf) -> PathBuf {
+pub fn get_accounts_path(launcher_dir: &Path) -> PathBuf {
     launcher_dir.join("accounts.json")
 }
 
-pub fn load_accounts(launcher_dir: &PathBuf) -> AccountsConfig {
+pub fn load_accounts(launcher_dir: &Path) -> AccountsConfig {
     let mut config: AccountsConfig = load_json(&get_accounts_path(launcher_dir));
     let valid = config
         .active_account_id
         .as_ref()
-        .map_or(false, |id| config.accounts.iter().any(|a| a.id == *id));
+        .is_some_and(|id| config.accounts.iter().any(|a| a.id == *id));
     if !valid && !config.accounts.is_empty() {
         config.active_account_id = Some(config.accounts[0].id.clone());
         let _ = save_accounts(launcher_dir, &config);
@@ -1480,7 +1483,7 @@ pub fn load_accounts(launcher_dir: &PathBuf) -> AccountsConfig {
     config
 }
 
-pub fn save_accounts(launcher_dir: &PathBuf, config: &AccountsConfig) -> Result<(), String> {
+pub fn save_accounts(launcher_dir: &Path, config: &AccountsConfig) -> Result<(), String> {
     save_json(&get_accounts_path(launcher_dir), config, "accounts")
 }
 
@@ -2368,15 +2371,15 @@ pub struct InstancesConfig {
     pub instances: Vec<Instance>,
 }
 
-pub fn get_instances_path(launcher_dir: &PathBuf) -> PathBuf {
+pub fn get_instances_path(launcher_dir: &Path) -> PathBuf {
     launcher_dir.join("instances.json")
 }
 
-pub fn load_instances(launcher_dir: &PathBuf) -> InstancesConfig {
+pub fn load_instances(launcher_dir: &Path) -> InstancesConfig {
     load_json(&get_instances_path(launcher_dir))
 }
 
-pub fn save_instances(launcher_dir: &PathBuf, config: &InstancesConfig) -> Result<(), String> {
+pub fn save_instances(launcher_dir: &Path, config: &InstancesConfig) -> Result<(), String> {
     save_json(&get_instances_path(launcher_dir), config, "instances")
 }
 
@@ -3258,7 +3261,7 @@ pub async fn ensure_java_runtime(
 // search. Shared by launch_game (needs the parsed profile) and is_game_downloaded (just needs
 // to know one exists).
 pub fn find_loader_profile(
-    launcher_dir: &PathBuf,
+    launcher_dir: &Path,
     mod_loader: &str,
     version: &str,
 ) -> Option<serde_json::Value> {
@@ -3515,7 +3518,7 @@ pub async fn download_game(
     let mut applicable_libs: Vec<Library> = version_info
         .libraries
         .into_iter()
-        .filter(|lib| library_applies(lib))
+        .filter(library_applies)
         .collect();
 
     // Fabric integration
@@ -3539,7 +3542,7 @@ pub async fn download_game(
         let loaders_url = format!("{}/versions/loader/{}", meta_base, version);
         if let Ok(resp) = client.get(&loaders_url).send().await {
             if let Ok(loaders) = resp.json::<Vec<serde_json::Value>>().await {
-                if let Some(latest) = loaders.get(0) {
+                if let Some(latest) = loaders.first() {
                     if let Some(loader_version) = latest["loader"]["version"].as_str() {
                         let profile_url = format!(
                             "{}/versions/loader/{}/{}/profile/json",
@@ -3664,9 +3667,8 @@ pub async fn download_game(
     let total_libs = applicable_libs.len();
     let completed_libs = Arc::new(tokio::sync::Mutex::new(0usize));
 
-    let mut lib_downloads: Vec<
-        std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send>>,
-    > = Vec::new();
+    type LibDownload = std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send>>;
+    let mut lib_downloads: Vec<LibDownload> = Vec::new();
     for lib in applicable_libs {
         if let Some(downloads) = &lib.downloads {
             let mut artifacts = Vec::new();
@@ -4240,12 +4242,12 @@ pub struct ResolvedModAssets {
 
 fn parse_signed_jar_spec(entry: &serde_json::Value, prefix: &str) -> Option<mod_signing::SignedJarSpec> {
     Some(mod_signing::SignedJarSpec {
-        sha1: entry.get(&format!("{}_sha1", prefix))?.as_str()?.to_string(),
-        sha256: entry.get(&format!("{}_sha256", prefix))?.as_str()?.to_string(),
-        sha512: entry.get(&format!("{}_sha512", prefix))?.as_str()?.to_string(),
-        size: entry.get(&format!("{}_size", prefix))?.as_u64()?,
-        sig_alpha: entry.get(&format!("{}_sig_alpha", prefix))?.as_str()?.to_string(),
-        sig_omega: entry.get(&format!("{}_sig_omega", prefix))?.as_str()?.to_string(),
+        sha1: entry.get(format!("{}_sha1", prefix))?.as_str()?.to_string(),
+        sha256: entry.get(format!("{}_sha256", prefix))?.as_str()?.to_string(),
+        sha512: entry.get(format!("{}_sha512", prefix))?.as_str()?.to_string(),
+        size: entry.get(format!("{}_size", prefix))?.as_u64()?,
+        sig_alpha: entry.get(format!("{}_sig_alpha", prefix))?.as_str()?.to_string(),
+        sig_omega: entry.get(format!("{}_sig_omega", prefix))?.as_str()?.to_string(),
     })
 }
 
@@ -4471,13 +4473,13 @@ pub fn analyze_game_crash(
         if let Ok(entries) = fs::read_dir(&crash_reports_dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.is_file() && path.extension().map_or(false, |ext| ext == "txt") {
+                if path.is_file() && path.extension().is_some_and(|ext| ext == "txt") {
                     if let Ok(meta) = fs::metadata(&path) {
                         if let Ok(modified) = meta.modified() {
                             if modified < launched_at {
                                 continue;
                             }
-                            if latest_crash.as_ref().map_or(true, |(m, _)| modified > *m) {
+                            if latest_crash.as_ref().is_none_or(|(m, _)| modified > *m) {
                                 latest_crash = Some((modified, path));
                             }
                         }
@@ -4495,7 +4497,7 @@ pub fn analyze_game_crash(
             if name.starts_with("hs_err_pid") && name.ends_with(".log") {
                 if let Ok(modified) = entry.metadata().and_then(|meta| meta.modified()) {
                     if modified >= launched_at
-                        && latest_crash.as_ref().map_or(true, |(m, _)| modified > *m)
+                        && latest_crash.as_ref().is_none_or(|(m, _)| modified > *m)
                     {
                         latest_crash = Some((modified, path));
                     }
@@ -4627,13 +4629,11 @@ pub fn spawn_log_reader<R: std::io::Read + Send + 'static>(
         let reader = std::io::BufReader::new(reader);
         let mut batch = Vec::new();
         let mut last_emit = std::time::Instant::now();
-        for line in reader.lines() {
-            if let Ok(l) = line {
-                batch.push(format!("{}{}", prefix, l));
-                if batch.len() >= 50 || last_emit.elapsed().as_millis() > 100 {
-                    emit_instance_batch(&app, &buffer, &instance_id, std::mem::take(&mut batch));
-                    last_emit = std::time::Instant::now();
-                }
+        for l in reader.lines().map_while(Result::ok) {
+            batch.push(format!("{}{}", prefix, l));
+            if batch.len() >= 50 || last_emit.elapsed().as_millis() > 100 {
+                emit_instance_batch(&app, &buffer, &instance_id, std::mem::take(&mut batch));
+                last_emit = std::time::Instant::now();
             }
         }
         if !batch.is_empty() {
@@ -5210,6 +5210,7 @@ pub async fn launch_game(
         .spawn()
         .map_err(|e| format!("Failed to launch game: {}", e))?;
 
+    #[cfg(target_os = "windows")]
     let game_pid = child.id();
 
     #[cfg(target_os = "windows")]
@@ -5682,7 +5683,7 @@ pub fn jar_is_valid(path: &Path) -> bool {
     fs::File::open(path)
         .ok()
         .and_then(|f| zip::ZipArchive::new(f).ok())
-        .map(|a| a.len() > 0)
+        .map(|a| !a.is_empty())
         .unwrap_or(false)
 }
 
@@ -5865,7 +5866,7 @@ pub async fn download_instance_file(
     validate_mod_host(&url)?;
     let dest_path = safe_instance_file(&state, &instance_id, &folder, &filename)?;
     let target_dir = dest_path.parent().ok_or("Invalid destination")?;
-    fs::create_dir_all(&target_dir).map_err(|e| format!("Failed to create directory: {}", e))?;
+    fs::create_dir_all(target_dir).map_err(|e| format!("Failed to create directory: {}", e))?;
     let client = reqwest::Client::new();
     let res = client.get(&url).send().await.map_err(|e| e.to_string())?;
     let bytes = response_bytes_limited(res, 500 * 1024 * 1024).await?;
@@ -6234,7 +6235,7 @@ pub fn open_screenshot(state: State<'_, AppState>, path: String) -> Result<(), S
 }
 
 pub fn get_screenshots(
-    app: AppHandle,
+    _app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<ScreenshotInfo>, String> {
     let mut screenshots = Vec::new();
@@ -6269,7 +6270,7 @@ pub fn get_screenshots(
         }
     }
 
-    screenshots.sort_by(|a, b| b.created.cmp(&a.created));
+    screenshots.sort_by_key(|a| std::cmp::Reverse(a.created));
 
     Ok(screenshots)
 }
@@ -6504,7 +6505,7 @@ pub async fn start_discord_oauth(
                 if let Some(token_start) = request.find("?token=") {
                     let token_part = &request[token_start + 7..];
                     let token_end = token_part
-                        .find(|c| c == ' ' || c == '&')
+                        .find([' ', '&'])
                         .unwrap_or(token_part.len());
 
                     let response = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n\
@@ -6557,7 +6558,7 @@ pub async fn finish_first_launch(state: State<'_, AppState>) -> Result<(), Strin
 pub fn is_game_downloaded(state: State<'_, AppState>, version: String, mod_loader: String) -> bool {
     let launcher_dir = &state.launcher_dir;
     let version_dir = launcher_dir.join("versions").join(&version);
-    let client_jar = version_dir.join(format!("{}.jar", &version));
+    let client_jar = version_dir.join(format!("{}.jar", version));
 
     if !client_jar.exists() {
         return false;
@@ -6571,11 +6572,10 @@ pub fn is_game_downloaded(state: State<'_, AppState>, version: String, mod_loade
         if !fabric_json_path.exists() {
             return false;
         }
-    } else if mod_loader == "neoforge" || mod_loader == "forge" {
-        if find_loader_profile(launcher_dir, &mod_loader, &version).is_none() {
+    } else if (mod_loader == "neoforge" || mod_loader == "forge")
+        && find_loader_profile(launcher_dir, &mod_loader, &version).is_none() {
             return false;
         }
-    }
 
     // Fast-path: if marked installed, skip expensive asset scanning
     let installed_marker = version_dir.join(".installed");
@@ -6585,7 +6585,7 @@ pub fn is_game_downloaded(state: State<'_, AppState>, version: String, mod_loade
 
     // Fallback: verify asset index objects if marker doesn't exist yet
     if let Ok(version_json_text) =
-        fs::read_to_string(version_dir.join(format!("{}.json", &version)))
+        fs::read_to_string(version_dir.join(format!("{}.json", version)))
     {
         if let Ok(version_info) = serde_json::from_str::<VersionInfo>(&version_json_text) {
             let asset_index_path = launcher_dir
@@ -6790,7 +6790,7 @@ pub async fn fetch_leather_versions() -> Result<Vec<(String, String)>, String> {
         return Err("manifest lists no Minecraft versions".to_string());
     }
     let key = |v: &str| v.split('.').map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
-    out.sort_by(|a, b| key(&b.0).cmp(&key(&a.0)));
+    out.sort_by_key(|a| std::cmp::Reverse(key(&a.0)));
     Ok(out)
 }
 

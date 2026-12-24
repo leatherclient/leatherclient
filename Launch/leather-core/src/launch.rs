@@ -167,7 +167,7 @@ fn is_mod_file(filename: &str, name: &str) -> bool {
         .find_map(|p| rest.strip_prefix(p))
         .unwrap_or(rest);
     let rest = rest.trim_start_matches(|c| "-_+ ".contains(c));
-    rest.chars().next().map_or(false, |c| c.is_ascii_digit())
+    rest.chars().next().is_some_and(|c| c.is_ascii_digit())
 }
 
 /// Everything a Leather instance needs next to the Companion Mod. Runs on EVERY launch (not only
@@ -319,7 +319,7 @@ pub async fn launch_instance(
         let linked_type = kv::get(&state.launcher_dir, "leather_discord_linked_type")
             .unwrap_or_else(|| "msa".to_string());
         let active_type = if active.account_type == "offline" { "cracked" } else { "msa" };
-        if linked_name.map_or(false, |n| n.eq_ignore_ascii_case(&active.username)) && active_type == linked_type {
+        if linked_name.is_some_and(|n| n.eq_ignore_ascii_case(&active.username)) && active_type == linked_type {
             let url = format!("{}/api/user/{}/equip", crate::api_base(), active.username);
             let body = serde_json::json!({
                 "discordToken": token,
