@@ -1881,7 +1881,7 @@ fn mojang_error(status: reqwest::StatusCode, text: &str) -> String {
 /// (the official skin texture), compositing the hat overlay on top and returning 64x64 RGBA.
 pub async fn fetch_minecraft_head(uuid: &str) -> Option<(u32, u32, Vec<u8>)> {
     let client = reqwest::Client::builder()
-        .user_agent("LeatherClient/1.2.2")
+        .user_agent(concat!("LeatherClient/", env!("CARGO_PKG_VERSION")))
         .build()
         .ok()?;
     let profile: serde_json::Value = client
@@ -1952,7 +1952,7 @@ pub async fn fetch_minecraft_head(uuid: &str) -> Option<(u32, u32, Vec<u8>)> {
 pub async fn fetch_leather_skin_head(mc_name: &str, account_type: &str) -> Option<(u32, u32, Vec<u8>)> {
     use base64::Engine;
     let client = reqwest::Client::builder()
-        .user_agent("LeatherClient/1.2.2")
+        .user_agent(concat!("LeatherClient/", env!("CARGO_PKG_VERSION")))
         .build()
         .ok()?;
     let mut url = reqwest::Url::parse(&api_base()).ok()?;

@@ -8,7 +8,7 @@ members = ["leather-core"]
 exclude = ["bootstrap"]
 
 [workspace.package]
-version = "1.2.2"
+version = "1.2.3"
 edition = "2021"
 authors = ["Leather Client Team"]
 

@@ -3869,7 +3869,7 @@ fn icon_http() -> &'static reqwest::Client {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
-            .user_agent("LeatherClient/1.2.1")
+            .user_agent(concat!("LeatherClient/", env!("CARGO_PKG_VERSION")))
             .pool_max_idle_per_host(8)
             .build()
             .unwrap_or_else(|_| reqwest::Client::new())

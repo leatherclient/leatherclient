@@ -62,7 +62,7 @@ pub async fn run(launcher_dir: PathBuf) -> Result<Report, String> {
     let t0 = Instant::now();
 
     let client = reqwest::Client::builder()
-        .user_agent("LeatherClient-Diag/1.2.1")
+        .user_agent(concat!("LeatherClient-Diag/", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(6))
         .build()
         .map_err(|e| e.to_string())?;
