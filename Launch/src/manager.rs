@@ -24,6 +24,16 @@ fn contains_icase(haystack: &str, needle: &str) -> bool {
     h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
 }
 
+/// Shorten a long file/display name for a card row, ending in "..".
+pub(crate) fn elide(s: &str, max_chars: usize) -> String {
+    if s.chars().count() <= max_chars {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(max_chars.saturating_sub(2)).collect();
+    out.push_str("..");
+    out
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
     Logs,
@@ -317,10 +327,10 @@ fn list_box<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
 }
 
 pub(crate) fn card_grid<'a>(cards: Vec<Element<'a, Message>>) -> Element<'a, Message> {
-    let mut grid = column![].spacing(12);
+    let mut grid = column![].spacing(12).width(Fill);
     let mut it = cards.into_iter();
     while let Some(first) = it.next() {
-        let mut r = row![first].spacing(12);
+        let mut r = row![first].spacing(12).width(Fill);
         for _ in 0..2 {
             r = r.push(it.next().unwrap_or_else(|| space::horizontal().width(Fill).into()));
         }
@@ -348,12 +358,20 @@ pub(crate) fn browser_card<'a>(
         "Install"
     };
     let b = lx(label, Look::Ghost, false, install);
+    let title = elide(hit.title.as_str(), 18);
     let desc: String = hit.description.chars().take(110).collect();
     container(
         column![
-            row![icon, text(hit.title.as_str()).size(14).font(theme::SEMIBOLD).color(theme::TEXT).width(Fill), b]
-                .spacing(10)
-                .align_y(Alignment::Center),
+            row![
+                icon,
+                container(text(title).size(14).font(theme::SEMIBOLD).color(theme::TEXT).wrapping(iced::widget::text::Wrapping::None))
+                    .width(Fill)
+                    .clip(true),
+                b,
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .width(Fill),
             text(desc).size(12).color(theme::TEXT_MUTED),
         ]
         .spacing(10),
@@ -362,6 +380,7 @@ pub(crate) fn browser_card<'a>(
     .width(Fill)
     .height(Length::Fixed(128.0))
     .style(theme::inst_card(false, false))
+    .clip(true)
     .into()
 }
 
@@ -378,11 +397,12 @@ fn loader_label(loader: &str) -> &'static str {
     }
 }
 
-pub fn view<'a>(s: &'a State, inst: Option<&'a Instance>) -> Element<'a, Message> {
+pub fn view<'a>(s: &'a State, inst: Option<&'a Instance>, show_overview: bool, header_bottom: bool) -> Element<'a, Message> {
     let win = s.window;
     let Some(inst) = inst else {
         return container(text("Instance not found.").color(theme::TEXT_MUTED)).center(Fill).into();
     };
+    let active_tab = if !show_overview && s.tab == Tab::Overview { Tab::Logs } else { s.tab };
 
     let primary: Element<'a, Message> = if s.running {
         let b = button(text("Kill").size(14).font(theme::BOLD).color(Color::from_rgb(1.0, 0.333, 0.333)))
@@ -444,43 +464,56 @@ pub fn view<'a>(s: &'a State, inst: Option<&'a Instance>) -> Element<'a, Message
     } else if let Some(n) = &s.notice {
         header_col = header_col.push(text(n.as_str()).size(13).color(theme::GREEN));
     }
-    let header = container(header_col).padding(iced::Padding { top: 16.0, left: 24.0, right: 24.0, bottom: 6.0 });
+    let header: Element<'a, Message> = if header_bottom {
+        column![
+            container(space::horizontal().height(1)).width(Fill).style(theme::flat(Color { a: 0.07, ..Color::WHITE })),
+            container(header_col).padding(iced::Padding { top: 12.0, left: 24.0, right: 24.0, bottom: 16.0 }),
+        ]
+        .into()
+    } else {
+        container(header_col).padding(iced::Padding { top: 16.0, left: 24.0, right: 24.0, bottom: 6.0 }).into()
+    };
+
+    let mut nav_items = row![].spacing(4);
+    if show_overview {
+        nav_items = nav_items.push(nav(win, "Overview", Tab::Overview, active_tab));
+    }
+    nav_items = nav_items
+        .push(nav(win, "Minecraft Log", Tab::Logs, active_tab))
+        .push(nav(win, "Mods", Tab::Mods, active_tab))
+        .push(nav(win, "Resource Packs", Tab::ResourcePacks, active_tab))
+        .push(nav(win, "Shaderpacks", Tab::Shaders, active_tab));
 
     let nav_bar = column![
-        container(
-            row![
-                nav(win, "Overview", Tab::Overview, s.tab),
-                nav(win, "Minecraft Log", Tab::Logs, s.tab),
-                nav(win, "Mods", Tab::Mods, s.tab),
-                nav(win, "Resource Packs", Tab::ResourcePacks, s.tab),
-                nav(win, "Shaderpacks", Tab::Shaders, s.tab),
-            ]
-            .spacing(4),
-        )
-        .width(Fill)
-        .padding([4, 24]),
+        container(nav_items)
+            .width(Fill)
+            .padding([4, 24]),
         container(space::horizontal().height(1)).width(Fill).style(theme::flat(Color { a: 0.07, ..Color::WHITE })),
     ];
 
-    let content: Element<'a, Message> = match s.tab {
+    let content: Element<'a, Message> = match active_tab {
         Tab::Logs => logs_tab(s),
         Tab::Overview => overview_tab(s, inst),
-        Tab::Mods => files_tab(s, inst, Kind::Mods),
-        Tab::ResourcePacks => files_tab(s, inst, Kind::ResourcePacks),
-        Tab::Shaders => files_tab(s, inst, Kind::Shaders),
+        Tab::Mods => files_tab(s, inst, Kind::Mods, show_overview),
+        Tab::ResourcePacks => files_tab(s, inst, Kind::ResourcePacks, show_overview),
+        Tab::Shaders => files_tab(s, inst, Kind::Shaders, show_overview),
     };
 
-    container(
-        column![
-            header,
-            nav_bar,
-            container(content)
-                .padding(iced::Padding { top: 20.0, left: 24.0, right: 24.0, bottom: 20.0 })
-                .width(Fill)
-                .height(Fill),
-        ]
-        .height(Fill),
-    )
+    let body = container(content)
+        .padding(iced::Padding {
+            top: 20.0,
+            left: 24.0,
+            right: 24.0,
+            bottom: if header_bottom { 12.0 } else { 20.0 },
+        })
+        .width(Fill)
+        .height(Fill);
+    let layout = if header_bottom {
+        column![nav_bar, body, header].height(Fill)
+    } else {
+        column![header, nav_bar, body].height(Fill)
+    };
+    container(layout)
     .width(Fill)
     .height(Fill)
     .style(|_| container::Style {
@@ -621,20 +654,21 @@ fn filtered<'a>(f: &'a Files, filter: &str) -> Vec<&'a ModInfo> {
         .collect()
 }
 
-fn files_tab<'a>(s: &'a State, inst: &'a Instance, k: Kind) -> Element<'a, Message> {
+fn files_tab<'a>(s: &'a State, inst: &'a Instance, k: Kind, show_overview: bool) -> Element<'a, Message> {
     let win = s.window;
     if k == Kind::Mods && inst.mod_loader == "none" {
-        return container(
-            column![
-                icons::package(54.0, Color { a: 0.5, ..theme::TEXT_MUTED }),
-                text("No Mod Loader Installed").size(19).font(theme::BOLD).color(theme::TEXT),
-                text("You must install Fabric or NeoForge to use mods.").size(14).color(theme::TEXT_MUTED),
-                space::vertical().height(14),
-                lx("Go to Overview Tab", Look::Primary, false, Some(Message::Manager(win, Msg::Tab(Tab::Overview)))),
-            ]
-            .spacing(6)
-            .align_x(Alignment::Center),
-        )
+        let mut col = column![
+            icons::package(54.0, Color { a: 0.5, ..theme::TEXT_MUTED }),
+            text("No Mod Loader Installed").size(19).font(theme::BOLD).color(theme::TEXT),
+            text("You must install Fabric or NeoForge to use mods.").size(14).color(theme::TEXT_MUTED),
+        ]
+        .spacing(6)
+        .align_x(Alignment::Center);
+        if show_overview {
+            col = col.push(space::vertical().height(14));
+            col = col.push(lx("Go to Overview Tab", Look::Primary, false, Some(Message::Manager(win, Msg::Tab(Tab::Overview)))));
+        }
+        return container(col)
         .center(Fill)
         .style(theme::panel)
         .into();
@@ -704,8 +738,8 @@ fn installed<'a>(s: &'a State, k: Kind) -> Element<'a, Message> {
                 let on = f.selected.as_deref() == Some(item.filename.as_str());
                 let content: Element<'a, Message> = if k == Kind::Mods {
                     let meta = f.meta.get(meta_key(&item.filename));
-                    let display = meta.and_then(|x| x.name.as_deref()).unwrap_or(item.name.as_str());
-                    let ver = meta.and_then(|x| x.version.as_deref()).unwrap_or("Local File");
+                    let display = elide(meta.and_then(|x| x.name.as_deref()).unwrap_or(item.name.as_str()), 20);
+                    let ver = elide(meta.and_then(|x| x.version.as_deref()).unwrap_or("Local File"), 18);
                     let icon: Element<'a, Message> = match meta.and_then(|x| x.icon.as_ref()) {
                         Some(h) => image(h.clone()).width(40).height(40).content_fit(ContentFit::Cover).border_radius(8).into(),
                         None => container(icons::package(18.0, Color::from_rgb(0.659, 0.333, 0.969))).center(40).style(theme::inst_badge(false)).into(),
@@ -713,12 +747,13 @@ fn installed<'a>(s: &'a State, k: Kind) -> Element<'a, Message> {
                     let n = item.filename.clone();
                     row![
                         icon,
-                        column![
-                            text(display).size(14).font(theme::SEMIBOLD).color(Color { a: if item.enabled { 1.0 } else { 0.5 }, ..theme::TEXT }),
+                        container(column![
+                            text(display).size(14).font(theme::SEMIBOLD).color(Color { a: if item.enabled { 1.0 } else { 0.5 }, ..theme::TEXT }).wrapping(iced::widget::text::Wrapping::None),
                             text(ver).size(12).color(theme::TEXT_MUTED).wrapping(iced::widget::text::Wrapping::None),
                         ]
-                        .spacing(2)
-                        .width(Fill),
+                        .spacing(2))
+                        .width(Fill)
+                        .clip(true),
                         checkbox(item.enabled)
                             .on_toggle(move |_| Message::Manager(win, Msg::ToggleEnabled(n.clone())))
                             .size(14)
@@ -726,6 +761,7 @@ fn installed<'a>(s: &'a State, k: Kind) -> Element<'a, Message> {
                     ]
                     .spacing(10)
                     .align_y(Alignment::Center)
+                    .width(Fill)
                     .into()
                 } else {
                     let icon: Element<'a, Message> = match f.meta.get(meta_key(&item.filename)).and_then(|x| x.icon.as_ref()) {
@@ -735,17 +771,20 @@ fn installed<'a>(s: &'a State, k: Kind) -> Element<'a, Message> {
                             .style(theme::inst_badge(false))
                             .into(),
                     };
+                    let display = elide(item.name.as_str(), 20);
                     row![
                         icon,
-                        column![
-                            text(item.name.as_str()).size(14).font(theme::SEMIBOLD).color(Color { a: if item.enabled { 1.0 } else { 0.6 }, ..theme::TEXT }).wrapping(iced::widget::text::Wrapping::None),
+                        container(column![
+                            text(display).size(14).font(theme::SEMIBOLD).color(Color { a: if item.enabled { 1.0 } else { 0.6 }, ..theme::TEXT }).wrapping(iced::widget::text::Wrapping::None),
                             text(if k == Kind::ResourcePacks { "Resource Pack" } else { "Shader Pack" }).size(12).color(theme::TEXT_MUTED),
                         ]
-                        .spacing(2)
-                        .width(Fill),
+                        .spacing(2))
+                        .width(Fill)
+                        .clip(true),
                     ]
                     .spacing(10)
                     .align_y(Alignment::Center)
+                    .width(Fill)
                     .into()
                 };
                 button(content)
@@ -795,12 +834,15 @@ fn update_picker<'a>(s: &'a State, u: &'a Updates) -> Element<'a, Message> {
         scroll_box(column(shown.into_iter().map(|(x, on)| {
             let file = x.filename.clone();
             let toggle = move |_| m(Msg::ToggleUpdate(file.clone()));
-            let ver = |t: &'a str, c: Color| text(t).size(13).color(c).width(150).wrapping(iced::widget::text::Wrapping::None);
+            let title = elide(x.title.as_str(), 34);
+            let current = elide(x.current.as_str(), 18);
+            let latest = elide(x.latest.as_str(), 18);
+            let ver = |t: String, c: Color| text(t).size(13).color(c).width(150).wrapping(iced::widget::text::Wrapping::None);
             button(row![
                 container(checkbox(*on).on_toggle(toggle).size(14).style(theme::blue_checkbox)).width(40).center_x(40),
-                row![icons::package(14.0, Color::from_rgb(0.659, 0.333, 0.969)), text(x.title.as_str()).size(13).color(theme::TEXT)].spacing(8).align_y(Alignment::Center).width(Fill),
-                ver(x.current.as_str(), theme::TEXT_MUTED),
-                ver(x.latest.as_str(), theme::GREEN),
+                row![icons::package(14.0, Color::from_rgb(0.659, 0.333, 0.969)), text(title).size(13).color(theme::TEXT)].spacing(8).align_y(Alignment::Center).width(Fill),
+                ver(current, theme::TEXT_MUTED),
+                ver(latest, theme::GREEN),
             ].align_y(Alignment::Center))
             .width(Fill)
             .padding([8, 14])

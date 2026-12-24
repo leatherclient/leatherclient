@@ -228,6 +228,11 @@ public class RenderCompat {
 
     // stable GUI helpers
 
+    public static void drawTextureFill(GuiGraphicsExtractor context, Identifier id, int screenW, int screenH, int texW, int texH) {
+        if (context == null || id == null || screenW <= 0 || screenH <= 0 || texW <= 0 || texH <= 0) return;
+        context.blit(net.minecraft.client.gui.GuiPipeline.TEXTURED, id, 0, 0, 0f, 0f, screenW, screenH, texW, texH, texW, texH);
+    }
+
     public static void fill(GuiGraphicsExtractor context, int x1, int y1, int x2, int y2, int color) {
         context.fill(x1, y1, x2, y2, color);
     }

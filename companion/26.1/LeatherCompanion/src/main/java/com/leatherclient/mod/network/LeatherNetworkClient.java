@@ -428,6 +428,14 @@ public class LeatherNetworkClient {
                     break;
                 }
                     
+                case "USER_SKIN": {
+                    com.google.gson.JsonObject so = packet.data.getAsJsonObject();
+                    String who = so.has("mcName") && !so.get("mcName").isJsonNull() ? so.get("mcName").getAsString() : null;
+                    String at = so.has("accountType") && !so.get("accountType").isJsonNull() ? so.get("accountType").getAsString() : null;
+                    if (who != null) SkinManager.invalidate(who, at);
+                    break;
+                }
+
                 case "MSG":
                     JsonObject msgObj = packet.data.getAsJsonObject();
                     MessageData m = new MessageData();

@@ -198,7 +198,10 @@ public class NanoVgRenderer {
 
         nvgBeginFrame(vg, fbW, fbH, 1.0f);
         nvgScale(vg, scale, scale); // draw in GUI coordinate units
-        nvgGlobalCompositeBlendFunc(vg, NVG_SRC_ALPHA, NVG_ONE_MINUS_SRC_ALPHA);
+        // NanoVG outputs premultiplied RGBA; use its default premultiplied source-over blend.
+        nvgGlobalCompositeBlendFuncSeparate(vg,
+                NVG_ONE, NVG_ONE_MINUS_SRC_ALPHA,
+                NVG_ONE, NVG_ONE_MINUS_SRC_ALPHA);
         open = true;
     }
 
@@ -254,6 +257,51 @@ public class NanoVgRenderer {
 
     private static void setCap(int cap, boolean on) {
         if (on) GL11.glEnable(cap); else GL11.glDisable(cap);
+    }
+
+
+    private static NVGPaint quadPaint;
+
+    // Uploads RGBA8 pixels as a NanoVG image (call inside an open begin()/end() frame).
+    public static int uploadImageRGBA(int w, int h, java.nio.ByteBuffer rgba) {
+        if (vg == 0L || rgba == null || w <= 0 || h <= 0) return 0;
+        return nvgCreateImageRGBA(vg, w, h, 0, rgba);
+    }
+
+    // Draws an image region onto an arbitrary parallelogram quad using an affine paint transform.
+    // (x00,y00)/(x10,y10)/(x11,y11)/(x01,y01) are screen corners TL, TR, BR, BL; the image region is
+    // (imgX0,imgY0)-(imgX1,imgY1) in pixels of an imgW x imgH image.
+    public static void imageQuad(int imageId,
+                                 float x00, float y00, float x10, float y10,
+                                 float x11, float y11, float x01, float y01,
+                                 float imgX0, float imgY0, float imgX1, float imgY1,
+                                 float imgW, float imgH, float alpha) {
+        if (vg == 0L || !open || imageId <= 0) return;
+        float rx = imgX1 - imgX0, ry = imgY1 - imgY0;
+        if (Math.abs(rx) < 1e-5f || Math.abs(ry) < 1e-5f) return;
+        if (quadPaint == null) quadPaint = NVGPaint.create();
+        nvgImagePattern(vg, 0f, 0f, imgW, imgH, 0f, imageId, alpha, quadPaint);
+        float a = (x10 - x00) / rx, b = (y10 - y00) / rx;
+        float c = (x01 - x00) / ry, d = (y01 - y00) / ry;
+        float tx = x00 - a * imgX0 - c * imgY0;
+        float ty = y00 - b * imgX0 - d * imgY0;
+        java.nio.FloatBuffer xf = quadPaint.xform();
+        xf.put(0, a); xf.put(1, b); xf.put(2, c); xf.put(3, d); xf.put(4, tx); xf.put(5, ty);
+        quadPaint.extent(0, imgW);
+        quadPaint.extent(1, imgH);
+        if (!pathBegin()) return;
+        moveTo(x00, y00);
+        lineTo(x10, y10);
+        lineTo(x11, y11);
+        lineTo(x01, y01);
+        closePath();
+        nvgFillPaint(vg, quadPaint);
+        nvgFill(vg);
+    }
+
+    // Toggle path anti-aliasing for the next draws (the voxel player model needs hard texel edges).
+    public static void shapeAntiAlias(boolean on) {
+        if (vg != 0L && open) nvgShapeAntiAlias(vg, on);
     }
 
     public static void roundedRect(float x, float y, float w, float h, float r, int argb) {
@@ -649,15 +697,26 @@ public class NanoVgRenderer {
         }
     }
 
+    public static void invalidateSkin(String name) {
+        if (name == null || name.isEmpty()) return;
+        String key = name.toLowerCase();
+        skinIds.remove(key);
+        skinPending.remove(key);
+        skinRequested.remove(key);
+    }
+
     private static void downloadSkin(String name, String key) {
         try {
-            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(
-                    "https://minotar.net/helm/" + java.net.URLEncoder.encode(name, "UTF-8") + "/64.png").openConnection();
-            c.setRequestProperty("User-Agent", "LeatherClient");
-            c.setConnectTimeout(5000);
-            c.setReadTimeout(5000);
-            byte[] bytes;
-            try (java.io.InputStream is = c.getInputStream()) { bytes = is.readAllBytes(); }
+            byte[] bytes = com.leatherclient.mod.network.SkinManager.fetchCustomHeadPng(name);
+            if (bytes == null) bytes = com.leatherclient.mod.network.SkinManager.fetchMojangHeadPng(name);
+            if (bytes == null) {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(
+                        "https://minotar.net/helm/" + java.net.URLEncoder.encode(name, "UTF-8") + "/64.png").openConnection();
+                c.setRequestProperty("User-Agent", "LeatherClient");
+                c.setConnectTimeout(5000);
+                c.setReadTimeout(5000);
+                try (java.io.InputStream is = c.getInputStream()) { bytes = is.readAllBytes(); }
+            }
             ByteBuffer raw = MemoryUtil.memAlloc(bytes.length);
             try {
                 raw.put(bytes).flip();

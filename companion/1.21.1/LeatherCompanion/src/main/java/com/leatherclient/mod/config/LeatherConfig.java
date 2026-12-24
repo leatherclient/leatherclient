@@ -87,33 +87,371 @@ public class LeatherConfig {
         public boolean[][] crosshairGrid = new boolean[7][7];
         public int crosshairColor = 0xFFFFFFFF;
         public int crosshairSize = 2;
-        public int loadoutLoadKey = -1;
-        // Item registry id per hotbar slot (0-8), null where no loadout item is recorded.
-        public String[] hotbarLoadout = new String[9];
+        // Home/title screen personalization
+        public boolean titleLeatherUi = true;   // custom Leather home screen; off = vanilla title
+        public boolean titleShowSkin = true;
+        public boolean titleShowButtons = true;
+        public int titleSkinScale = 100;       // percent, 40..110 in steps of 5
+        public int titleCosDx = 0, titleCosDy = 0;       // Leather Cosmetics button offset from default
+        public int titleSkinBtnDx = 0, titleSkinBtnDy = 0; // Skin button offset from default
+        public boolean titleShowLogo = true, titleShowTitle = true;
+        public boolean titleShowSingleplayer = true, titleShowMultiplayer = true, titleShowOptions = true;
+        public boolean titleShowAccount = true, titleShowNetwork = true, titleShowQuit = true, titleShowVersion = true;
+        public int titleDim = 0;               // background dim percent, 0..80 in steps of 5
+        public boolean titleDimSet = false;
+        public boolean titleSpin = true;       // idle model turntable spin
+        public int titleLogoSize = 64;         // logo size in GUI units, 36..96 in steps of 4
+        public Map<String, int[]> titleOffsets = new HashMap<>();
+        public Map<String, int[]> titleSizes = new HashMap<>();
+        public Map<String, ScreenTheme> screenThemes = new HashMap<>();
     }
 
-    public static String[] getHotbarLoadout() {
-        if (configInstance.hotbarLoadout == null || configInstance.hotbarLoadout.length != 9) {
-            configInstance.hotbarLoadout = new String[9];
+    public static boolean isTitleLeatherUi() { return configInstance == null || configInstance.titleLeatherUi; }
+    public static void setTitleLeatherUi(boolean v) { if (configInstance != null) { configInstance.titleLeatherUi = v; markDirty(); } }
+    public static boolean isTitleShowLogo() { return configInstance == null || configInstance.titleShowLogo; }
+    public static void setTitleShowLogo(boolean v) { if (configInstance != null) configInstance.titleShowLogo = v; markDirty(); }
+    public static boolean isTitleShowTitle() { return configInstance == null || configInstance.titleShowTitle; }
+    public static void setTitleShowTitle(boolean v) { if (configInstance != null) configInstance.titleShowTitle = v; markDirty(); }
+    public static boolean isTitleShowSingleplayer() { return configInstance == null || configInstance.titleShowSingleplayer; }
+    public static void setTitleShowSingleplayer(boolean v) { if (configInstance != null) configInstance.titleShowSingleplayer = v; markDirty(); }
+    public static boolean isTitleShowMultiplayer() { return configInstance == null || configInstance.titleShowMultiplayer; }
+    public static void setTitleShowMultiplayer(boolean v) { if (configInstance != null) configInstance.titleShowMultiplayer = v; markDirty(); }
+    public static boolean isTitleShowOptions() { return configInstance == null || configInstance.titleShowOptions; }
+    public static void setTitleShowOptions(boolean v) { if (configInstance != null) configInstance.titleShowOptions = v; markDirty(); }
+    public static boolean isTitleShowAccount() { return configInstance == null || configInstance.titleShowAccount; }
+    public static void setTitleShowAccount(boolean v) { if (configInstance != null) configInstance.titleShowAccount = v; markDirty(); }
+    public static boolean isTitleShowNetwork() { return configInstance == null || configInstance.titleShowNetwork; }
+    public static void setTitleShowNetwork(boolean v) { if (configInstance != null) configInstance.titleShowNetwork = v; markDirty(); }
+    public static boolean isTitleShowQuit() { return configInstance == null || configInstance.titleShowQuit; }
+    public static void setTitleShowQuit(boolean v) { if (configInstance != null) configInstance.titleShowQuit = v; markDirty(); }
+    public static boolean isTitleShowVersion() { return configInstance == null || configInstance.titleShowVersion; }
+    public static void setTitleShowVersion(boolean v) { if (configInstance != null) configInstance.titleShowVersion = v; markDirty(); }
+
+    public static boolean isTitleElementVisible(String key) {
+        if (key == null) return true;
+        switch (key) {
+            case "logo": return isTitleShowLogo();
+            case "title": return isTitleShowTitle();
+            case "singleplayer": return isTitleShowSingleplayer();
+            case "multiplayer": return isTitleShowMultiplayer();
+            case "options": return isTitleShowOptions();
+            case "account": return isTitleShowAccount();
+            case "network": return isTitleShowNetwork();
+            case "quit": return isTitleShowQuit();
+            case "version": return isTitleShowVersion();
+            case "skin": return isTitleShowSkin();
+            case "buttons": return isTitleShowButtons();
+            default: return true;
         }
-        return configInstance.hotbarLoadout;
     }
 
-    public static void setHotbarLoadout(String[] loadout) {
-        configInstance.hotbarLoadout = loadout;
+    public static void toggleTitleElement(String key) {
+        if (key == null) return;
+        switch (key) {
+            case "logo": setTitleShowLogo(!isTitleShowLogo()); break;
+            case "title": setTitleShowTitle(!isTitleShowTitle()); break;
+            case "singleplayer": setTitleShowSingleplayer(!isTitleShowSingleplayer()); break;
+            case "multiplayer": setTitleShowMultiplayer(!isTitleShowMultiplayer()); break;
+            case "options": setTitleShowOptions(!isTitleShowOptions()); break;
+            case "account": setTitleShowAccount(!isTitleShowAccount()); break;
+            case "network": setTitleShowNetwork(!isTitleShowNetwork()); break;
+            case "quit": setTitleShowQuit(!isTitleShowQuit()); break;
+            case "version": setTitleShowVersion(!isTitleShowVersion()); break;
+            case "skin": setTitleShowSkin(!isTitleShowSkin()); break;
+            case "buttons": setTitleShowButtons(!isTitleShowButtons()); break;
+            default: break;
+        }
+    }
+
+
+    public static void hideAllTitleElements() {
+        if (configInstance != null) {
+            configInstance.titleShowLogo = false; configInstance.titleShowTitle = false;
+            configInstance.titleShowSingleplayer = false; configInstance.titleShowMultiplayer = false; configInstance.titleShowOptions = false;
+            configInstance.titleShowAccount = false; configInstance.titleShowNetwork = false; configInstance.titleShowQuit = false;
+            configInstance.titleShowVersion = false; configInstance.titleShowSkin = false; configInstance.titleShowButtons = false;
+        }
         markDirty();
     }
 
-    public static int getLoadoutLoadKey() {
-        return configInstance == null ? -1 : configInstance.loadoutLoadKey;
-    }
-
-    public static void setLoadoutLoadKey(int key) {
-        if (configInstance != null) configInstance.loadoutLoadKey = key;
+    public static void showAllTitleElements() {
+        if (configInstance != null) {
+            configInstance.titleShowLogo = true; configInstance.titleShowTitle = true;
+            configInstance.titleShowSingleplayer = true; configInstance.titleShowMultiplayer = true; configInstance.titleShowOptions = true;
+            configInstance.titleShowAccount = true; configInstance.titleShowNetwork = true; configInstance.titleShowQuit = true;
+            configInstance.titleShowVersion = true; configInstance.titleShowSkin = true; configInstance.titleShowButtons = true;
+        }
         markDirty();
     }
 
-    public static boolean isSuperDuperFastMode() {
+    public static int getTitleDim() {
+        int v = configInstance == null ? 30 : configInstance.titleDim;
+        return Math.max(0, Math.min(80, Math.round(v / 5f) * 5));
+    }
+    public static void adjustTitleDim(int delta) {
+        if (configInstance != null) {
+            configInstance.titleDim = Math.max(0, Math.min(80, getTitleDim() + delta));
+            configInstance.titleDimSet = true;
+        }
+        markDirty();
+    }
+    public static boolean isTitleSpin() { return configInstance == null || configInstance.titleSpin; }
+    public static void setTitleSpin(boolean v) { if (configInstance != null) configInstance.titleSpin = v; markDirty(); }
+    public static int getTitleLogoSize() {
+        int v = configInstance == null ? 64 : configInstance.titleLogoSize;
+        v = Math.max(36, Math.min(96, v));
+        return Math.round(v / 4f) * 4;
+    }
+    public static void adjustTitleLogoSize(int delta) {
+        if (configInstance != null) configInstance.titleLogoSize = Math.max(36, Math.min(96, getTitleLogoSize() + delta));
+        markDirty();
+    }
+
+    public static int getTitleOffsetDx(String key) {
+        if ("cosmetics".equals(key)) return getTitleCosDx();
+        if ("skinBtn".equals(key)) return getTitleSkinBtnDx();
+        if (configInstance == null || configInstance.titleOffsets == null) return 0;
+        int[] o = configInstance.titleOffsets.get(key);
+        return o == null || o.length < 2 ? 0 : clampOffset(o[0]);
+    }
+
+    public static int getTitleOffsetDy(String key) {
+        if ("cosmetics".equals(key)) return getTitleCosDy();
+        if ("skinBtn".equals(key)) return getTitleSkinBtnDy();
+        if (configInstance == null || configInstance.titleOffsets == null) return 0;
+        int[] o = configInstance.titleOffsets.get(key);
+        return o == null || o.length < 2 ? 0 : clampOffset(o[1]);
+    }
+
+    public static void setTitleOffset(String key, int dx, int dy) {
+        if ("cosmetics".equals(key)) { setTitleCosOffset(dx, dy); return; }
+        if ("skinBtn".equals(key)) { setTitleSkinBtnOffset(dx, dy); return; }
+        if (configInstance != null) {
+            if (configInstance.titleOffsets == null) configInstance.titleOffsets = new HashMap<>();
+            configInstance.titleOffsets.put(key, new int[]{clampOffset(dx), clampOffset(dy)});
+        }
+        markDirty();
+    }
+
+
+    public static class ScreenTheme {
+        public boolean leatherUi = true; // use the Leather theme on this screen
+        public int dim = 0; // background dim percent, 0..80 in steps of 5
+        public String background = ""; // optional per-screen background image file path
+        public Map<String, Boolean> hidden = new HashMap<>();      // widget index -> hidden
+        public Map<String, int[]> offsets = new HashMap<>();       // widget index -> {dx,dy}
+        public Map<String, Integer> scales = new HashMap<>();      // widget index -> percent
+        public Map<String, int[]> sizes = new HashMap<>();         // widget index -> {w,h} pixel override
+    }
+
+    // ---------- Per-vanilla-screen theme profiles ----------
+    private static ScreenTheme screenTheme(String id, boolean create) {
+        if (configInstance == null) return new ScreenTheme();
+        if (configInstance.screenThemes == null) {
+            if (!create) return new ScreenTheme();
+            configInstance.screenThemes = new HashMap<>();
+        }
+        ScreenTheme t = configInstance.screenThemes.get(id);
+        if (t == null && create) {
+            t = new ScreenTheme();
+            configInstance.screenThemes.put(id, t);
+        }
+        return t == null ? new ScreenTheme() : t;
+    }
+
+    public static boolean isScreenLeatherUi(String id) {
+        return screenTheme(id, false).leatherUi;
+    }
+
+    public static void setScreenLeatherUi(String id, boolean on) {
+        ScreenTheme t = screenTheme(id, true);
+        t.leatherUi = on;
+        markDirty();
+    }
+
+    public static int getScreenDim(String id) {
+        int v = screenTheme(id, false).dim;
+        return Math.max(0, Math.min(80, Math.round(v / 5f) * 5));
+    }
+
+    public static void adjustScreenDim(String id, int delta) {
+        ScreenTheme t = screenTheme(id, true);
+        t.dim = Math.max(0, Math.min(80, Math.round((getScreenDim(id) + delta) / 5f) * 5));
+        markDirty();
+    }
+
+    public static String getScreenBackground(String id) {
+        ScreenTheme t = screenTheme(id, false);
+        return t.background == null ? "" : t.background;
+    }
+
+    public static void setScreenBackground(String id, String path) {
+        ScreenTheme t = screenTheme(id, true);
+        t.background = path == null ? "" : path.trim();
+        markDirty();
+    }
+
+    public static boolean isScreenWidgetHidden(String id, int index) {
+        Boolean b = screenTheme(id, false).hidden == null ? null : screenTheme(id, false).hidden.get(String.valueOf(index));
+        return b != null && b;
+    }
+
+    public static void toggleScreenWidgetHidden(String id, int index) {
+        ScreenTheme t = screenTheme(id, true);
+        if (t.hidden == null) t.hidden = new HashMap<>();
+        String k = String.valueOf(index);
+        t.hidden.put(k, !(t.hidden.get(k) != null && t.hidden.get(k)));
+        markDirty();
+    }
+
+    public static void showAllScreenWidgets(String id) {
+        ScreenTheme t = screenTheme(id, true);
+        if (t.hidden != null) t.hidden.clear();
+        markDirty();
+    }
+
+    public static int getScreenWidgetDx(String id, int index) {
+        int[] o = screenTheme(id, false).offsets == null ? null : screenTheme(id, false).offsets.get(String.valueOf(index));
+        return o == null || o.length < 2 ? 0 : clampOffset(o[0]);
+    }
+
+    public static int getScreenWidgetDy(String id, int index) {
+        int[] o = screenTheme(id, false).offsets == null ? null : screenTheme(id, false).offsets.get(String.valueOf(index));
+        return o == null || o.length < 2 ? 0 : clampOffset(o[1]);
+    }
+
+    public static void setScreenWidgetOffset(String id, int index, int dx, int dy) {
+        ScreenTheme t = screenTheme(id, true);
+        if (t.offsets == null) t.offsets = new HashMap<>();
+        t.offsets.put(String.valueOf(index), new int[]{clampOffset(dx), clampOffset(dy)});
+        markDirty();
+    }
+
+    public static int getScreenWidgetScale(String id, int index) {
+        Integer s = screenTheme(id, false).scales == null ? null : screenTheme(id, false).scales.get(String.valueOf(index));
+        int v = s == null ? 100 : s;
+        v = Math.max(50, Math.min(150, v));
+        return Math.round(v / 5f) * 5;
+    }
+
+    public static void adjustScreenWidgetScale(String id, int index, int delta) {
+        ScreenTheme t = screenTheme(id, true);
+        if (t.sizes != null) t.sizes.remove(String.valueOf(index));
+        if (t.scales == null) t.scales = new HashMap<>();
+        int v = Math.max(50, Math.min(150, Math.round((getScreenWidgetScale(id, index) + delta) / 5f) * 5));
+        t.scales.put(String.valueOf(index), v);
+        markDirty();
+    }
+
+    public static int[] getScreenWidgetSize(String id, int index) {
+        ScreenTheme t = screenTheme(id, false);
+        int[] sz = t.sizes == null ? null : t.sizes.get(String.valueOf(index));
+        return sz == null || sz.length < 2 ? null : sz;
+    }
+
+    public static void setScreenWidgetSize(String id, int index, int w, int h) {
+        ScreenTheme t = screenTheme(id, true);
+        if (t.sizes == null) t.sizes = new HashMap<>();
+        t.sizes.put(String.valueOf(index), new int[]{Math.max(8, Math.min(1600, w)), Math.max(8, Math.min(1200, h))});
+        markDirty();
+    }
+
+    public static void clearScreenWidgetSize(String id, int index) {
+        ScreenTheme t = screenTheme(id, false);
+        if (t.sizes != null) t.sizes.remove(String.valueOf(index));
+        markDirty();
+    }
+
+    public static void resetScreenTheme(String id) {
+        if (configInstance != null && configInstance.screenThemes != null) configInstance.screenThemes.remove(id);
+        markDirty();
+    }
+
+    public static boolean isTitleShowSkin() {
+        return configInstance == null || configInstance.titleShowSkin;
+    }
+
+    public static void setTitleShowSkin(boolean v) {
+        if (configInstance != null) configInstance.titleShowSkin = v;
+        markDirty();
+    }
+
+    public static boolean isTitleShowButtons() {
+        return configInstance == null || configInstance.titleShowButtons;
+    }
+
+    public static void setTitleShowButtons(boolean v) {
+        if (configInstance != null) configInstance.titleShowButtons = v;
+        markDirty();
+    }
+
+    public static int getTitleSkinScale() {
+        int v = configInstance == null ? 100 : configInstance.titleSkinScale;
+        v = Math.max(40, Math.min(110, v));
+        return Math.round(v / 5f) * 5;
+    }
+
+    public static void setTitleSkinScale(int v) {
+        if (configInstance != null) configInstance.titleSkinScale = Math.max(40, Math.min(110, Math.round(v / 5f) * 5));
+        markDirty();
+    }
+
+    public static void adjustTitleSkinScale(int delta) {
+        setTitleSkinScale(getTitleSkinScale() + delta);
+    }
+
+    public static int getTitleCosDx() { return configInstance == null ? 0 : clampOffset(configInstance.titleCosDx); }
+    public static int getTitleCosDy() { return configInstance == null ? 0 : clampOffset(configInstance.titleCosDy); }
+    public static int getTitleSkinBtnDx() { return configInstance == null ? 0 : clampOffset(configInstance.titleSkinBtnDx); }
+    public static int getTitleSkinBtnDy() { return configInstance == null ? 0 : clampOffset(configInstance.titleSkinBtnDy); }
+
+    private static int clampOffset(int v) { return Math.max(-3000, Math.min(3000, v)); }
+
+    public static void setTitleCosOffset(int dx, int dy) {
+        if (configInstance != null) { configInstance.titleCosDx = clampOffset(dx); configInstance.titleCosDy = clampOffset(dy); }
+        markDirty();
+    }
+
+    public static void setTitleSkinBtnOffset(int dx, int dy) {
+        if (configInstance != null) { configInstance.titleSkinBtnDx = clampOffset(dx); configInstance.titleSkinBtnDy = clampOffset(dy); }
+        markDirty();
+    }
+
+    public static int[] getTitleElementSize(String key) {
+        if (configInstance == null || configInstance.titleSizes == null || key == null) return null;
+        int[] sz = configInstance.titleSizes.get(key);
+        return sz == null || sz.length < 2 ? null : new int[]{Math.max(20, sz[0]), Math.max(16, sz[1])};
+    }
+
+    public static void setTitleElementSize(String key, int w, int h) {
+        if (configInstance != null && key != null) {
+            if (configInstance.titleSizes == null) configInstance.titleSizes = new HashMap<>();
+            configInstance.titleSizes.put(key, new int[]{Math.max(20, Math.min(500, w)), Math.max(16, Math.min(300, h))});
+        }
+        markDirty();
+    }
+
+    public static void resetTitleLayout() {
+        if (configInstance != null) {
+            configInstance.titleShowSkin = true;
+            configInstance.titleShowButtons = true;
+            configInstance.titleSkinScale = 100;
+            configInstance.titleCosDx = 0; configInstance.titleCosDy = 0;
+            configInstance.titleSkinBtnDx = 0; configInstance.titleSkinBtnDy = 0;
+            configInstance.titleShowLogo = true; configInstance.titleShowTitle = true;
+            configInstance.titleShowSingleplayer = true; configInstance.titleShowMultiplayer = true; configInstance.titleShowOptions = true;
+            configInstance.titleShowAccount = true; configInstance.titleShowNetwork = true; configInstance.titleShowQuit = true;
+            configInstance.titleShowVersion = true;
+            configInstance.titleDim = 30;
+            configInstance.titleSpin = true;
+            configInstance.titleLogoSize = 64;
+            configInstance.titleOffsets = new HashMap<>();
+            configInstance.titleSizes = new HashMap<>();
+        }
+        markDirty();
+    }
+
+public static boolean isSuperDuperFastMode() {
         return configInstance != null && configInstance.superDuperFastMode;
     }
 
@@ -323,7 +661,10 @@ public class LeatherConfig {
             if (config != null) {
                 if (config.modules == null) config.modules = new HashMap<>();
                 if (config.windows == null) config.windows = new HashMap<>();
-                if (config.hotbarLoadout == null || config.hotbarLoadout.length != 9) config.hotbarLoadout = new String[9];
+                if (config.titleOffsets == null) config.titleOffsets = new HashMap<>();
+                if (config.titleSizes == null) config.titleSizes = new HashMap<>();
+                if (!config.titleDimSet && config.titleDim == 30) config.titleDim = 0;
+                if (config.screenThemes == null) config.screenThemes = new HashMap<>();
                 if (!ConfigMigration.isCrosshairGrid(config.crosshairGrid)) config.crosshairGrid = null; // keep the module's default
                 // Saved before the "picked by the player" flags existed: a non-default value can only have come from them.
                 if (!raw.has("cornerRadiusSet")) config.cornerRadiusSet = config.cornerRadius != 4;

@@ -1,70 +1,63 @@
 package com.leatherclient.mod.mixin;
 
+import com.leatherclient.mod.config.LeatherConfig;
+import com.leatherclient.mod.gui.LeatherTitleMenu;
+import com.leatherclient.mod.util.NanoOverlay;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.TitleScreen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(TitleScreen.class)
 public class TitleScreenMixin {
 
-    private static final String WATERMARK = "LeatherCompanion Mod v2.7";
-
-    // "Leather Network" shortcut in the top-left of the title screen. Drawn here and clicked by polling the
-    // mouse (like the menu itself) because the screen click API differs between the compile and runtime versions.
-    private static boolean leatherBtnWasDown = false;
-
-    @Inject(method = "extractRenderState", at = @At("TAIL"), require = 0)
-    private void addLeatherNetworkButton(GuiGraphicsExtractor context, CallbackInfo ci) {
-        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        int mouseX = context.mouseX(), mouseY = context.mouseY();
-        int x = 8, y = 8, w = 112, h = 20;
-        boolean hover = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
-        com.leatherclient.mod.network.LeatherNetworkClient net = com.leatherclient.mod.network.LeatherNetworkClient.getInstance();
-        boolean connected = net != null && net.isConnected();
-
-        if (com.leatherclient.mod.hud.HudNvg.enabled()) { // smooth NanoVG button, drawn at the framebuffer hook
-            final boolean isHover = hover, isUp = connected;
-            com.leatherclient.mod.hud.HudNvg.later(() -> {
-                com.leatherclient.mod.util.UiRender.roundedRect(x, y, w, 20, 6, isHover ? 0xE02A2A30 : 0xD0141418);
-                com.leatherclient.mod.util.UiRender.roundedRect(x + 8, y + 7, 6, 6, 3, isUp ? 0xFF22C55E : 0xFFEF4444);
-                com.leatherclient.mod.util.UiRender.text("Leather Network", x + 20, y + 5, 0xFFFFFFFF, 8.5f);
-            });
-        } else {
-            com.leatherclient.mod.util.RoundedUtil.drawRoundedRect(context, x, y, w, h, 4, hover ? 0xE02A2A30 : 0xD0141418);
-            com.leatherclient.mod.util.RoundedUtil.drawRoundedRect(context, x + 7, y + 7, 6, 6, 3, connected ? 0xFF22C55E : 0xFFEF4444);
-            com.leatherclient.mod.util.TextUtil.drawTextWithShadow(context, mc.font, "Leather Network", x + 18, y + 6, 0xFFFFFFFF);
-        }
-
-        boolean down = com.leatherclient.bridge.InputCompat.isMouseDown(0);
-        if (down && !leatherBtnWasDown && hover) {
-            com.leatherclient.bridge.RenderCompat.openScreen(mc, new com.leatherclient.mod.gui.LeatherMenuScreen(connected ? 1 : 0));
-        }
-        leatherBtnWasDown = down;
+    @Inject(method = "extractRenderState", at = @At("HEAD"), require = 0)
+    private void leather$titleInput(GuiGraphicsExtractor graphics, CallbackInfo ci) {
+        if ((Object) this instanceof TitleScreen ts) LeatherTitleMenu.onFrame(ts, graphics.mouseX(), graphics.mouseY());
     }
 
+    @Inject(method = "init", at = @At("TAIL"), require = 0)
+    private void leather$titleInit(CallbackInfo ci) {
+        LeatherTitleMenu.onScreenInit();
+    }
+
+    // Keep the vanilla panorama, then draw the custom Leather title over it and skip the vanilla logo,
+    // splash, buttons and version text.
+    @Inject(method = "extractRenderState", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/screens/TitleScreen;extractPanorama(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V",
+            shift = At.Shift.AFTER), cancellable = true, require = 0)
+    private void leather$titleOverlay(GuiGraphicsExtractor graphics, CallbackInfo ci) {
+        if (!LeatherTitleMenu.active()) return;
+        if (NanoOverlay.vulkanMode()) {
+            // Leather UI is OpenGL-only; on Vulkan the custom title would draw nothing and hide
+            // the vanilla buttons, so flip Leather UI off and let the vanilla title screen render.
+            LeatherConfig.setTitleLeatherUi(false);
+            LeatherConfig.saveNow();
+            return;
+        }
+        NanoOverlay.drawOverlay(graphics, LeatherTitleMenu::renderNvg);
+        ci.cancel();
+    }
+
+    @Inject(method = "extractRenderState", at = @At("TAIL"), require = 0)
+    private void leather$titleFallback(GuiGraphicsExtractor graphics, CallbackInfo ci) {
+        if (LeatherTitleMenu.active() || com.leatherclient.mod.util.NanoOverlay.vulkanMode()) return;
+        NanoOverlay.drawOverlay(graphics, LeatherTitleMenu::renderNvg);
+    }
+
+    // Hidden vanilla widgets must not react to clicks while the custom title is active.
+    @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true, require = 0)
+    private void leather$blockClicks(CallbackInfoReturnable<Boolean> cir) {
+        if (LeatherTitleMenu.active()) cir.setReturnValue(true);
+    }
+
+    // Shown only when the game is on the Vulkan backend (the custom title needs OpenGL).
     @Inject(method = "extractRenderState", at = @At("TAIL"), require = 0)
     private void addEvilLeatherNotice(GuiGraphicsExtractor context, CallbackInfo ci) {
         if (!com.leatherclient.mod.util.NanoOverlay.vulkanMode()) return;
-        String notice = "EVIL LEATHER MODE ACTIVATED: Swap back to opengl to disable";
-        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        int width = mc.font.width(notice);
-        com.leatherclient.mod.util.TextUtil.drawTextWithShadow(context, mc.font, notice,
-                (context.guiWidth() - width) / 2, 36, 0xFFFF4444);
-    }
-
-    @Inject(method = "extractRenderState", at = @At("TAIL"), require = 0)
-    private void addLeatherWatermark(GuiGraphicsExtractor context, CallbackInfo ci) {
-        int y = ((TitleScreen) (Object) this).height - 20;
-        com.leatherclient.mod.util.TextUtil.drawTextWithShadow(
-                context,
-                net.minecraft.client.Minecraft.getInstance().font,
-                WATERMARK,
-                2,
-                y,
-                0xFF00FF00
-        );
+        com.leatherclient.mod.util.NanoOverlay.drawVulkanComplaint(context, 32);
     }
 }

@@ -25,6 +25,7 @@ mod play;
 mod screenshots;
 mod settings;
 mod shop;
+mod skin;
 mod single_instance;
 mod smooth_scroll;
 mod wizard;
@@ -130,6 +131,7 @@ pub enum Message {
     NewsLoaded(Result<Vec<news::NewsItem>, String>),
     OpenUrl(String),
     SettingsTab(settings::SubTab),
+    Skin(skin::Msg),
     AccountsLoaded(leather_core::AccountsConfig),
     AccountAvatar(String, Option<image::Handle>),
     SelectAccount(String),
@@ -202,6 +204,7 @@ struct Launcher {
     background: Option<image::Handle>,
     news: news::Status,
     settings_tab: settings::SubTab,
+    skin: skin::State,
     accounts: Vec<leather_core::Account>,
     active_account: Option<String>,
     selected_account: Option<String>,
@@ -295,6 +298,7 @@ impl Default for Launcher {
                 _ => settings::SubTab::default(),
             },
             accounts: Vec::new(),
+            skin: skin::State::default(),
             active_account: None,
             selected_account: None,
             account_avatars: Default::default(),
@@ -386,6 +390,23 @@ impl Launcher {
                     return self.refresh_logs();
                 }
             }
+            Message::Skin(msg) => {
+                let account = self.active_account().cloned();
+                let token = self.net.token.clone();
+                let refresh_avatar = matches!(&msg, skin::Msg::Uploaded(Ok(_)));
+                let task = self.skin.update(msg, account.as_ref(), token.as_deref());
+                if refresh_avatar {
+                    if let Some(acc) = account {
+                        let id = acc.id.clone();
+                        let refresh = Task::perform(
+                            fetch_account_avatar(acc.account_type.clone(), acc.username.clone(), acc.uuid.clone()),
+                            move |h| Message::AccountAvatar(id.clone(), h),
+                        );
+                        return Task::batch([task, refresh]);
+                    }
+                }
+                return task;
+            }
             Message::Edit(edit) => {
                 use settings::Edit::*;
                 let save = match edit {
@@ -400,6 +421,8 @@ impl Launcher {
                     DiscordOverlay(b) => { self.prefs.discord_overlay_enabled = b; true }
                     OpenManagerOnLaunch(b) => { self.prefs.open_manager_on_launch = b; true }
                     EmbeddedManager(b) => { self.prefs.embedded_instance_manager = b; true }
+                    DisableManagerOverview(b) => { self.prefs.disable_instance_manager_overview = b; true }
+                    ManagerHeaderBottom(b) => { self.prefs.instance_manager_header_bottom = b; true }
                     Look(a) => { self.prefs.appearance = a; true }
                     LookLive(a) => { self.prefs.appearance = a; false }
                     GpuRendering(b) => {
@@ -472,12 +495,10 @@ impl Launcher {
                 self.accounts = cfg.accounts;
                 return Task::batch(missing.into_iter().map(|acc| {
                     let id = acc.id.clone();
-                    let name = if acc.account_type == "msa" || acc.account_type == "microsoft" {
-                        acc.username
-                    } else {
-                        "MHF_Herobrine".to_string()
-                    };
-                    Task::perform(fetch_avatar(name), move |h| Message::AccountAvatar(id.clone(), h))
+                    Task::perform(
+                        fetch_account_avatar(acc.account_type.clone(), acc.username.clone(), acc.uuid.clone()),
+                        move |h| Message::AccountAvatar(id.clone(), h),
+                    )
                 }));
             }
             Message::AccountAvatar(id, handle) => {
@@ -1956,6 +1977,9 @@ impl Launcher {
         };
         let mut st = manager::State::new(wid, instance_id.clone());
         st.embedded = embedded;
+        if self.prefs.disable_instance_manager_overview {
+            st.tab = manager::Tab::Logs;
+        }
         st.logs = leather_core::get_console_logs(State(&self.state), instance_id);
         st.running = leather_core::get_game_status(State(&self.state)).unwrap_or(false);
         self.managers.insert(wid, st);
@@ -2021,6 +2045,11 @@ impl Launcher {
         let inst = self.instances.iter().find(|i| i.id == inst_id).cloned();
         match msg {
             Tab(t) => {
+                let t = if t == manager::Tab::Overview && self.prefs.disable_instance_manager_overview {
+                    manager::Tab::Logs
+                } else {
+                    t
+                };
                 m.tab = t;
                 match t {
                     manager::Tab::Mods => self.refresh_files(wid, manager::Kind::Mods),
@@ -2761,9 +2790,8 @@ impl Launcher {
         }));
         if let Some(acc) = self.active_account().cloned() {
             // The account card shows the active Minecraft skin face.
-            let face = if acc.account_type == "msa" || acc.account_type == "microsoft" { acc.username } else { "MHF_Herobrine".into() };
             tasks.push(Task::perform(
-                async move { network::fetch_image(format!("https://mc-heads.net/avatar/{face}/96")).await },
+                fetch_account_avatar(acc.account_type.clone(), acc.username.clone(), acc.uuid.clone()),
                 |h| Message::Network(network::Msg::AccountFace(h)),
             ));
         }
@@ -3356,26 +3384,10 @@ impl Launcher {
             .into_iter()
             .find(|a| Some(&a.username) == launcher.username.as_ref());
         let task = match account {
-            Some(acc) => {
-                // Same avatars the web launcher showed: real skin for Microsoft, Herobrine offline.
-                let name = if acc.account_type == "msa" || acc.account_type == "microsoft" {
-                    acc.username
-                } else {
-                    "MHF_Herobrine".to_string()
-                };
-                Task::perform(
-                    async move {
-                        let bytes = reqwest::get(format!("https://mc-heads.net/avatar/{name}/64"))
-                            .await
-                            .ok()?
-                            .bytes()
-                            .await
-                            .ok()?;
-                        Some(image::Handle::from_bytes(bytes))
-                    },
-                    Message::AvatarLoaded,
-                )
-            }
+            Some(acc) => Task::perform(
+                fetch_account_avatar(acc.account_type.clone(), acc.username.clone(), acc.uuid.clone()),
+                Message::AvatarLoaded,
+            ),
             None => Task::none(),
         };
         let news_task = if launcher.tab == Tab::News { Task::perform(news::fetch(), Message::NewsLoaded) } else { Task::none() };
@@ -3628,6 +3640,11 @@ impl Launcher {
             Subscription::none()
         };
         let security_poll = iced::time::every(std::time::Duration::from_secs(120)).map(|_| Message::PollSecurityNotice);
+        let skin_spin = if self.skin.needs_tick() {
+            iced::time::every(std::time::Duration::from_millis(33)).map(|_| Message::Skin(skin::Msg::Tick))
+        } else {
+            Subscription::none()
+        };
         Subscription::batch([
             Subscription::run(backend_events),
             Subscription::run(single_instance::focus_requests).map(|()| Message::FocusMain),
@@ -3636,6 +3653,7 @@ impl Launcher {
             anim,
             lightbox_keys,
             security_poll,
+            skin_spin,
             iced::window::close_events().map(Message::WindowClosed),
             iced::window::resize_events().map(|(id, size)| Message::WindowResized(id, size)),
         ])
@@ -3658,7 +3676,7 @@ impl Launcher {
                     let inst = self.instances.iter().find(|i| i.id == m.instance_id);
                     container(column![
                         manager::titlebar(id, inst.map(|i| i.name.clone()).unwrap_or_default(), m.running),
-                        manager::view(m, inst),
+                        manager::view(m, inst, !self.prefs.disable_instance_manager_overview, self.prefs.instance_manager_header_bottom),
                     ])
                     .width(Fill)
                     .height(Fill)
@@ -3670,7 +3688,7 @@ impl Launcher {
         }
         let manager_open = self.managers.contains_key(&self.main_id);
         let body: Element<'_, Message> = match self.managers.get(&self.main_id) {
-            Some(m) => manager::view(m, self.instances.iter().find(|i| i.id == m.instance_id)),
+            Some(m) => manager::view(m, self.instances.iter().find(|i| i.id == m.instance_id), !self.prefs.disable_instance_manager_overview, self.prefs.instance_manager_header_bottom),
             None => match self.tab {
                 Tab::Play => play::view(play::View {
                     instances: &self.instances,
@@ -3701,6 +3719,9 @@ impl Launcher {
                     updates: &self.updates,
                     gpu_available: leather_core::gpu_rendering_available(),
                     gpu_error: &self.gpu_error,
+                    skin: &self.skin,
+                    network_signed_in: self.net.token.is_some(),
+                    linked: self.net.linked.as_ref(),
                 }),
                 Tab::News => news::view(&self.news),
                 Tab::Instances => instances::view(instances::View {
@@ -3746,6 +3767,8 @@ impl Launcher {
             Some(settings::prompt_modal(p))
         } else if let Some((msg, _)) = &self.confirm {
             Some(settings::confirm_modal(msg, self.confirm_label))
+        } else if let Some(m) = skin::modal(&self.skin) {
+            Some(m)
         } else if let Some(ni) = &self.new_instance {
             Some(new_instance::view(ni))
         } else if let Some(w) = &self.wizard {
@@ -3901,16 +3924,27 @@ async fn fetch_icon(url: String) -> Option<image::Handle> {
     Some(h)
 }
 
+async fn fetch_account_avatar(account_type: String, username: String, uuid: String) -> Option<image::Handle> {
+    // A linked Leather custom skin (from the Leather skin service) takes priority for any account.
+    if let Some((w, h, px)) = leather_core::fetch_leather_skin_head(&username, &account_type).await {
+        return Some(image::Handle::from_rgba(w, h, px));
+    }
+    if account_type == "msa" || account_type == "microsoft" {
+        // Online accounts: the real current skin head straight from Mojang's session server.
+        let (w, h, px) = leather_core::fetch_minecraft_head(&uuid).await?;
+        Some(image::Handle::from_rgba(w, h, px))
+    } else {
+        // Offline accounts share the default Herobrine face unless they have a Leather custom skin.
+        let bytes = icon_http().get("https://mc-heads.net/avatar/MHF_Herobrine/64").send().await.ok()?.bytes().await.ok()?;
+        Some(image::Handle::from_bytes(bytes))
+    }
+}
+
 async fn installed_project_ids(dir: Option<PathBuf>, files: Vec<String>) -> std::collections::HashSet<String> {
     match dir {
         Some(dir) => leather_core::modrinth::installed_projects(dir, files).await,
         None => Default::default(),
     }
-}
-
-async fn fetch_avatar(name: String) -> Option<image::Handle> {
-    let bytes = icon_http().get(format!("https://mc-heads.net/avatar/{name}/64")).send().await.ok()?.bytes().await.ok()?;
-    Some(image::Handle::from_bytes(bytes))
 }
 
 /// Frameless window with the Leather icon. The app id matches the desktop entry's StartupWMClass so
@@ -4082,7 +4116,7 @@ mod perf_bench {
             .collect();
         let t0 = Instant::now();
         for _ in 0..60 {
-            let _el = manager::view(&mgr, Some(&instances[0]));
+            let _el = manager::view(&mgr, Some(&instances[0]), true, false);
         }
         let logs_ms = t0.elapsed().as_secs_f64() * 1000.0;
 

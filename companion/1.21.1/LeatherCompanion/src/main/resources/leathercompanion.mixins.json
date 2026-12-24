@@ -5,6 +5,7 @@
   "client": [
     "AbstractClientPlayerEntityMixin",
     "ChatHudMixin",
+    "ClientBrandRetrieverMixin",
     "FramebufferMixin",
     "InGameHudMixin",
     "LegacySodiumOptionGroupMixin",
@@ -13,6 +14,7 @@
     "NametagBadgeMixin$OnPlayer",
     "PlayerListHudMixin",
     "TitleScreenMixin",
+    "ParentElementMixin",
     "ParticleManagerMixin",
     "ScreenMixin",
     "SodiumOptionGroupMixin",

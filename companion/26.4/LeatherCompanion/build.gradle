@@ -37,13 +37,13 @@ dependencies {
 	compileOnly files("libs/LeatherBridge.jar")
 
 	// NanoVG - GPU vector UI rendering (how OneConfig/OneClient draws its UI). MC ships LWJGL
-	// 3.3.3 core/opengl but NOT the nanovg module, so we add it + its natives and jar-in-jar
+	// 3.4.3 core/opengl but NOT the nanovg module, so we add it + its natives and jar-in-jar
 	// both into the mod so they load at runtime. Core LWJGL is provided by MC (same 3.3.3).
-	implementation "org.lwjgl:lwjgl-nanovg:3.3.3"
-	include "org.lwjgl:lwjgl-nanovg:3.3.3"
+	implementation "org.lwjgl:lwjgl-nanovg:3.4.3"
+	include "org.lwjgl:lwjgl-nanovg:3.4.3"
 	['natives-linux', 'natives-windows', 'natives-macos', 'natives-macos-arm64'].each { natives ->
-		runtimeOnly "org.lwjgl:lwjgl-nanovg:3.3.3:${natives}"
-		include "org.lwjgl:lwjgl-nanovg:3.3.3:${natives}"
+		runtimeOnly "org.lwjgl:lwjgl-nanovg:3.4.3:${natives}"
+		include "org.lwjgl:lwjgl-nanovg:3.4.3:${natives}"
 	}
 
 	// WebP decoding for Modrinth icons in Leather Browse (stb_image can't read WebP). Pure Java, ~0.5 MB for
@@ -133,6 +133,7 @@ tasks.register('obfuscateJar', ProGuardTask) {
 	keepattributes '*'
 
 	keep 'class com.leatherclient.mod.LeatherCompanionClient { *; }'
+	keep 'class com.leatherclient.mod.gui.BackgroundPicker { public static void main(java.lang.String[]); }'
 	keep 'class com.leatherclient.mod.mixin.** { *; }'
 	keep 'class com.leatherclient.mod.network.LeatherNetworkClient$* { *; }'
 	keep 'class com.leatherclient.mod.network.AuthPayloads$* { *; }'

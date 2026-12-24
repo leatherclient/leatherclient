@@ -176,6 +176,7 @@ public class LeatherApi {
     // A resource reload (F3+T, pack change) destroys textures we registered by hand. Forget them all so the
     // next request downloads and registers fresh ones under new ids.
     public static void invalidateTextures() {
+        com.leatherclient.mod.network.SkinManager.invalidateAll();
         RESOLVED_ID_CACHE.clear();
         CAPE_STATUS.clear();
         BADGE_STATUS.clear();

@@ -75,21 +75,12 @@ class ConfigMigrationTest {
     }
 
     @Test
-    void mergesTheOldKitModulesIntoLoadout() {
+    void legacyExtraModulesDoNotBreakConfig() {
         LeatherConfig.ConfigData c = read("{\"modules\":{\"Save Kit Loadout\":{\"x\":0,\"y\":0,\"enabled\":false,\"keybind\":71},"
-            + "\"Sort Kit Loadout\":{\"x\":0,\"y\":0,\"enabled\":false,\"keybind\":72}}}");
-        assertFalse(c.modules.containsKey("Save Kit Loadout"));
-        assertFalse(c.modules.containsKey("Sort Kit Loadout"));
-        assertTrue(c.modules.get("Loadout").enabled);
-        assertEquals(71, c.modules.get("Loadout").keybind);
-        assertEquals(72, c.loadoutLoadKey);
-    }
-
-    @Test
-    void unboundKitModulesLeaveLoadoutOff() {
-        LeatherConfig.ConfigData c = read("{\"modules\":{\"Save Kit Loadout\":{\"x\":0,\"y\":0,\"enabled\":false,\"keybind\":-1}}}");
-        assertFalse(c.modules.containsKey("Loadout"));
-        assertFalse(c.modules.containsKey("Save Kit Loadout"));
+            + "\"Sort Kit Loadout\":{\"x\":0,\"y\":0,\"enabled\":false,\"keybind\":72},"
+            + "\"Loadout\":{\"x\":0,\"y\":0,\"enabled\":true,\"keybind\":71},"
+            + "\"FPS\":{\"x\":1,\"y\":2,\"enabled\":true,\"keybind\":-1}},\"loadoutLoadKey\":72,\"hotbarLoadout\":[\"minecraft:stone\"]}");
+        assertTrue(c.modules.get("FPS").enabled);
     }
 
     @Test

@@ -72,6 +72,9 @@ pub struct View<'a> {
     pub updates: &'a UpdateState,
     pub gpu_available: bool,
     pub gpu_error: &'a str,
+    pub skin: &'a crate::skin::State,
+    pub network_signed_in: bool,
+    pub linked: Option<&'a (String, String)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -96,6 +99,8 @@ pub enum Edit {
     GpuRendering(bool),
     OpenManagerOnLaunch(bool),
     EmbeddedManager(bool),
+    DisableManagerOverview(bool),
+    ManagerHeaderBottom(bool),
     /// A new look, saved right away (clicks, typing).
     Look(Appearance),
     /// A new look while a slider is dragged; saved by `CommitMemory` on release.
@@ -327,6 +332,18 @@ fn launcher_page<'a>(v: &View<'a>) -> Element<'a, Message> {
                 "Embedded Instance Manager",
                 "Open the Instance Manager inside the main window. Turn off to open it in its own window.",
                 switch(v.prefs.embedded_instance_manager, Some(|b| Message::Edit(Edit::EmbeddedManager(b)))),
+            ),
+            divider(),
+            switch_line(
+                "Disable Overview tab",
+                "Hides the Overview tab in the Instance Manager.",
+                switch(v.prefs.disable_instance_manager_overview, Some(|b| Message::Edit(Edit::DisableManagerOverview(b)))),
+            ),
+            divider(),
+            switch_line(
+                "Instance header at bottom",
+                "Move the instance name and Launch buttons to the bottom of the Instance Manager.",
+                switch(v.prefs.instance_manager_header_bottom, Some(|b| Message::Edit(Edit::ManagerHeaderBottom(b)))),
             ),
             divider(),
             switch_line(
@@ -882,7 +899,32 @@ fn accounts_panel<'a>(v: &View<'a>) -> Element<'a, Message> {
         None => remove,
     };
 
-    let right = column![
+    // Offline/cracked accounts bind their custom skin to the linked Leather Network identity, so
+    // changing it only makes sense while signed in with Discord as that same identity. Online
+    // accounts upload straight to Mojang and don't need Leather Network.
+    let can_change_skin = match v.active.and_then(|id| v.accounts.iter().find(|a| a.id == id)) {
+        Some(a) if a.account_type == "msa" || a.account_type == "microsoft" => true,
+        Some(a) => {
+            v.network_signed_in
+                && v.linked.map_or(false, |(name, ty)| {
+                    name.eq_ignore_ascii_case(&a.username) && (ty == "cracked" || ty == "offline")
+                })
+        }
+        None => false,
+    };
+    let change_skin = {
+        let b = button(text("Change skin").size(13).font(theme::BOLD).center().width(Fill))
+            .width(Fill)
+            .padding([8, 12])
+            .style(theme::set_active_button(can_change_skin));
+        if can_change_skin {
+            b.on_press(Message::Skin(crate::skin::Msg::Open))
+        } else {
+            b
+        }
+    };
+
+    let mut right_col = column![
         container(
             column![
                 small(
@@ -896,12 +938,17 @@ fn accounts_panel<'a>(v: &View<'a>) -> Element<'a, Message> {
         .padding(4),
         container(space::horizontal().height(1)).width(Fill).style(theme::flat(Color { a: 0.1, ..theme::TEXT })),
         set_active,
+        change_skin,
         remove,
     ]
     .spacing(8)
     .width(160);
+    if !v.skin.notice.is_empty() {
+        let c = if v.skin.notice_ok { theme::GREEN } else { theme::RED_SOFT };
+        right_col = right_col.push(text(v.skin.notice.as_str()).size(11).color(c).width(Fill));
+    }
 
-    row![left, right].spacing(16).height(Fill).into()
+    row![left, right_col].spacing(16).height(Fill).into()
 }
 
 pub fn view<'a>(v: View<'a>) -> Element<'a, Message> {
@@ -941,7 +988,7 @@ pub fn view<'a>(v: View<'a>) -> Element<'a, Message> {
 /// Centered dialog on a dimmed backdrop; swallows clicks so the page underneath stays inert.
 pub fn modal<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     iced::widget::opaque(
-        container(container(content.into()).style(theme::modal_card).padding(32).max_width(450))
+        container(container(content.into()).style(theme::modal_card).padding(32).max_width(640))
             .center(Fill)
             .style(theme::flat(Color { a: 0.8, ..Color::BLACK })),
     )

@@ -441,6 +441,14 @@ public class LeatherNetworkClient {
                 }
 
                     
+                case "USER_SKIN": {
+                    com.google.gson.JsonObject so = packet.data.getAsJsonObject();
+                    String who = so.has("mcName") && !so.get("mcName").isJsonNull() ? so.get("mcName").getAsString() : null;
+                    String at = so.has("accountType") && !so.get("accountType").isJsonNull() ? so.get("accountType").getAsString() : null;
+                    if (who != null) SkinManager.invalidate(who, at);
+                    break;
+                }
+
                 case "MSG":
                     JsonObject msgObj = packet.data.getAsJsonObject();
                     MessageData m = new MessageData();
@@ -867,6 +875,10 @@ public class LeatherNetworkClient {
     }
 
     /** Equips a back paper, or clears it when {@code item} is null. Callback runs off the render thread. */
+    // Last failed cosmetic equip from the server, drawn in the Profile tab.
+    private volatile String cosmeticError;
+    public String getCosmeticError() { return cosmeticError; }
+
     public void equipCape(String item, java.util.function.BiConsumer<Boolean, String> done) {
         com.leatherclient.mod.network.LeatherNetworkClient.ProfileData prof = profile;
         String equipped = prof != null ? prof.equippedBackPaper : null;
@@ -879,9 +891,11 @@ public class LeatherNetworkClient {
             if (ok) {
                 ProfileData p = profile;
                 if (p != null) p.equippedBackPaper = item;
+                cosmeticError = null;
                 if (done != null) done.accept(true, null);
-            } else if (done != null) {
-                done.accept(false, err != null ? err : "Could not equip that cape.");
+            } else {
+                cosmeticError = err != null ? err : "Could not equip that cape.";
+                if (done != null) done.accept(false, cosmeticError);
             }
         });
     }
@@ -903,9 +917,11 @@ public class LeatherNetworkClient {
                         if (b.id != null && b.id.equals(id)) p.badgeColor = b.color;
                     }
                 }
+                cosmeticError = null;
                 if (done != null) done.accept(true, null);
-            } else if (done != null) {
-                done.accept(false, err != null ? err : "Could not equip that badge.");
+            } else {
+                cosmeticError = err != null ? err : "Could not equip that badge.";
+                if (done != null) done.accept(false, cosmeticError);
             }
         });
     }

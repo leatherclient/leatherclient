@@ -1,59 +1,45 @@
 package com.leatherclient.mod.mixin;
 
+import com.leatherclient.mod.gui.LeatherTitleMenu;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.TitleScreen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(TitleScreen.class)
 public class TitleScreenMixin {
 
-    private static final String WATERMARK = "LeatherCompanion Mod v2.7";
-
-    // "Leather Network" shortcut in the top-left of the title screen. Drawn here and clicked by polling the
-    // mouse (like the menu itself) because the screen click API differs between the compile and runtime versions.
-    private static boolean leatherBtnWasDown = false;
-
-    @Inject(method = "render", at = @At("TAIL"), require = 0)
-    private void addLeatherNetworkButton(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
-        net.minecraft.client.MinecraftClient mc = net.minecraft.client.MinecraftClient.getInstance();
-        int x = 8, y = 8, w = 112, h = 20;
-        boolean hover = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
-        com.leatherclient.mod.network.LeatherNetworkClient net = com.leatherclient.mod.network.LeatherNetworkClient.getInstance();
-        boolean connected = net != null && net.isConnected();
-
-        if (com.leatherclient.mod.hud.HudNvg.enabled()) { // smooth NanoVG button, drawn at the framebuffer hook
-            final boolean isHover = hover, isUp = connected;
-            com.leatherclient.mod.hud.HudNvg.later(() -> {
-                com.leatherclient.mod.util.UiRender.roundedRect(x, y, w, 20, 6, isHover ? 0xE02A2A30 : 0xD0141418);
-                com.leatherclient.mod.util.UiRender.roundedRect(x + 8, y + 7, 6, 6, 3, isUp ? 0xFF22C55E : 0xFFEF4444);
-                com.leatherclient.mod.util.UiRender.text("Leather Network", x + 20, y + 5, 0xFFFFFFFF, 8.5f);
-            });
-        } else {
-            com.leatherclient.mod.util.RoundedUtil.drawRoundedRect(context, x, y, w, h, 4, hover ? 0xE02A2A30 : 0xD0141418);
-            com.leatherclient.mod.util.RoundedUtil.drawRoundedRect(context, x + 7, y + 7, 6, 6, 3, connected ? 0xFF22C55E : 0xFFEF4444);
-            com.leatherclient.mod.util.TextUtil.drawTextWithShadow(context, mc.textRenderer, "Leather Network", x + 18, y + 6, 0xFFFFFFFF);
-        }
-
-        boolean down = com.leatherclient.bridge.InputCompat.isMouseDown(0);
-        if (down && !leatherBtnWasDown && hover) {
-            com.leatherclient.bridge.RenderCompat.openScreen(mc, new com.leatherclient.mod.gui.LeatherMenuScreen(connected ? 1 : 0));
-        }
-        leatherBtnWasDown = down;
+    @Inject(method = "init", at = @At("TAIL"), require = 0)
+    private void leather$titleInit(CallbackInfo ci) {
+        LeatherTitleMenu.onScreenInit();
     }
 
-    @Inject(method = "render", at = @At("TAIL"), require = 0)
-    private void addLeatherWatermark(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
-        int y = ((TitleScreen) (Object) this).height - 20;
-        com.leatherclient.mod.util.TextUtil.drawTextWithShadow(
-                context,
-                net.minecraft.client.MinecraftClient.getInstance().textRenderer,
-                WATERMARK,
-                2,
-                y,
-                0xFF00FF00
-        );
+    // Input is polled here (same approach the old title shortcut used) so we don't depend on the
+    // mouseClicked/DrawContext signatures, which differ between 1.21.1 and 1.21.11.
+    @Inject(method = "render", at = @At("HEAD"), require = 0)
+    private void leather$titleInput(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc == null) return;
+        LeatherTitleMenu.onFrame((TitleScreen) (Object) this, mouseX, mouseY);
+    }
+
+    // Keep the vanilla panorama background but skip the vanilla logo, splash, buttons and version text -
+    // the custom title menu draws in the framebuffer hook instead (over the panorama).
+    @Inject(method = "render", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/screen/TitleScreen;renderPanoramaBackground(Lnet/minecraft/client/gui/DrawContext;F)V",
+            shift = At.Shift.AFTER), cancellable = true, require = 0)
+    private void leather$skipVanillaTitle(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+        if (LeatherTitleMenu.active()) ci.cancel();
+    }
+
+    // The vanilla widgets are still in the screen's child list even though they aren't drawn.
+    // Raw intermediary name because the mouseClicked descriptor changed in 1.21.11 (Click/boolean).
+    @Inject(method = "method_25402", at = @At("HEAD"), cancellable = true, require = 0, remap = false)
+    private void leather$blockClicks(CallbackInfoReturnable<Boolean> cir) {
+        if (LeatherTitleMenu.active()) cir.setReturnValue(true);
     }
 }

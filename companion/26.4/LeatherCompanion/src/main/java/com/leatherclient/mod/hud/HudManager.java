@@ -30,12 +30,10 @@ public class HudManager {
         modules.add(new DirectionModule());
         modules.add(new ReachModule());
         modules.add(new ToggleSprintModule());
-        modules.add(new TargetHudModule());
         modules.add(new SpeedModule());
         modules.add(new SessionTimerModule());
         modules.add(new ClockModule());
         modules.add(new DurabilityModule());
-        modules.add(new LoadoutModule());
 
         LeatherConfig.load();
 

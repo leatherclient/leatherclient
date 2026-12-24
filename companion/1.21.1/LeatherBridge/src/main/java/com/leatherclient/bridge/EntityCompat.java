@@ -139,33 +139,76 @@ public class EntityCompat {
     // withOverride(SkinOverride) method for partial updates instead of a flat constructor call.
     // Try the old shape first (still works unmodified on 1.21.1), then the new one.
     public static SkinTextures withCape(SkinTextures original, Identifier cape, Identifier elytra) {
+        return withSkin(original, null, null, cape, elytra);
+    }
+
+    /** Replaces any combination of body skin texture, skin model ("classic"/"slim") and cape. */
+    public static SkinTextures withSkin(SkinTextures original, Identifier skin, String modelName, Identifier cape, Identifier elytra) {
+        Object model = resolveSkinModel(original, modelName);
+        boolean legacyOk = false;
         try {
             for (Constructor<?> c : SkinTextures.class.getConstructors()) {
                 if (c.getParameterCount() == 6) {
-                    Object[] args = {original.texture(), original.textureUrl(), cape, elytra, original.model(), original.secure()};
-                    return (SkinTextures) c.newInstance(args);
+                    Object[] args = {
+                        skin != null ? skin : original.texture(),
+                        original.textureUrl(),
+                        cape != null ? cape : original.capeTexture(),
+                        elytra != null ? elytra : original.elytraTexture(),
+                        model != null ? model : original.model(),
+                        original.secure()
+                    };
+                    SkinTextures result = (SkinTextures) c.newInstance(args);
+                    legacyOk = true;
+                    return result;
                 }
             }
         } catch (Throwable t) {
-            System.out.println("[LeatherBridge] EntityCompat.withCape legacy path threw: " + t);
+            if (!legacyOk) {
+                System.out.println("[LeatherBridge] EntityCompat.withSkin legacy path threw: " + t);
+            }
         }
 
         try {
-            SkinTextures viaOverride = withCapeOverride(original, cape, elytra);
+            SkinTextures viaOverride = withSkinOverride(original, skin, modelName != null ? model : null, cape, elytra);
             if (viaOverride != null) {
                 return viaOverride;
             }
         } catch (Throwable t) {
-            System.out.println("[LeatherBridge] EntityCompat.withCape withOverride path threw: " + t);
+            System.out.println("[LeatherBridge] EntityCompat.withSkin withOverride path threw: " + t);
         }
-        System.out.println("[LeatherBridge] EntityCompat.withCape found no working path - cape not applied");
+        System.out.println("[LeatherBridge] EntityCompat.withSkin found no working path - custom skin not applied");
         return original;
+    }
+
+    private static Object resolveSkinModel(SkinTextures original, String modelName) {
+        Object current;
+        try {
+            current = original.model();
+        } catch (Throwable t) {
+            return null;
+        }
+        if (current == null || modelName == null || modelName.isEmpty()) return current;
+        try {
+            Class<?> cls = current.getClass();
+            if (cls.isEnum()) {
+                String want = modelName.toLowerCase();
+                for (Object constant : cls.getEnumConstants()) {
+                    if (((Enum<?>) constant).name().equalsIgnoreCase(modelName)) return constant;
+                }
+                for (Object constant : cls.getEnumConstants()) {
+                    String n = ((Enum<?>) constant).name().toLowerCase();
+                    if ((want.equals("slim") && n.contains("slim")) || (want.equals("classic") && n.contains("classic"))) return constant;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return current;
     }
 
     // 1.21.11 path: find "withOverride(SkinOverride) -> SkinTextures" and its nested override
     // record (4 Optional components: body, cape, elytra, model) by shape rather than by name -
     // both are obfuscated to intermediary IDs at runtime same as everywhere else in this class.
-    private static SkinTextures withCapeOverride(SkinTextures original, Identifier cape, Identifier elytra) throws Exception {
+    private static SkinTextures withSkinOverride(SkinTextures original, Identifier skin, Object model, Identifier cape, Identifier elytra) throws Exception {
         Method withOverride = null;
         Class<?> overrideType = null;
         for (Method m : SkinTextures.class.getMethods()) {
@@ -177,7 +220,7 @@ public class EntityCompat {
             }
         }
         if (withOverride == null) {
-            System.out.println("[LeatherBridge] EntityCompat.withCape found NO withOverride(SkinOverride) method on SkinTextures");
+            System.out.println("[LeatherBridge] EntityCompat.withSkin found NO withOverride(SkinOverride) method on SkinTextures");
             return null;
         }
 
@@ -188,7 +231,7 @@ public class EntityCompat {
             if (params.length == 4 && params[0] == Optional.class && params[1] == Optional.class
                     && params[2] == Optional.class && params[3] == Optional.class) {
                 overrideCtor = c;
-                Type generic = c.getGenericParameterTypes()[1]; // cape slot: body, cape, elytra, model
+                Type generic = c.getGenericParameterTypes()[0]; // body slot: body, cape, elytra, model
                 if (generic instanceof ParameterizedType pt) {
                     textureAssetType = pt.getActualTypeArguments()[0];
                 }
@@ -196,11 +239,11 @@ public class EntityCompat {
             }
         }
         if (overrideCtor == null) {
-            System.out.println("[LeatherBridge] EntityCompat.withCape found NO 4-arg Optional constructor on " + overrideType);
+            System.out.println("[LeatherBridge] EntityCompat.withSkin found NO 4-arg Optional constructor on " + overrideType);
             return null;
         }
         if (!(textureAssetType instanceof Class<?> assetInterface)) {
-            System.out.println("[LeatherBridge] EntityCompat.withCape could not resolve the cape slot's generic type (got " + textureAssetType + ")");
+            System.out.println("[LeatherBridge] EntityCompat.withSkin could not resolve the body slot's generic type (got " + textureAssetType + ")");
             return null;
         }
 
@@ -221,23 +264,49 @@ public class EntityCompat {
             }
         }
 
-        Object capeAsset;
-        Object elytraAsset;
-        if (dualCtor != null) {
-            capeAsset = dualCtor.newInstance(cape, cape);
-            elytraAsset = dualCtor.newInstance(elytra, elytra);
-        } else {
-            Constructor<?> capeCtor = findSiblingCtor(assetInterface, cape);
-            if (capeCtor == null) {
-                System.out.println("[LeatherBridge] EntityCompat.withCape found NO Identifier-wrapping implementation of " + assetInterface);
+        final Constructor<?> dualCtorFinal = dualCtor;
+        java.util.function.Function<Identifier, Object> makeAsset = id -> {
+            try {
+                if (dualCtorFinal != null) return dualCtorFinal.newInstance(id, id);
+                Constructor<?> single = findSiblingCtor(assetInterface, id);
+                if (single == null) return null;
+                return single.newInstance(id);
+            } catch (Throwable t) {
                 return null;
             }
-            capeAsset = capeCtor.newInstance(cape);
-            elytraAsset = capeCtor.newInstance(elytra);
+        };
+
+        Optional<Object> bodyAsset = Optional.empty();
+        if (skin != null) {
+            Object a = makeAsset.apply(skin);
+            if (a == null) {
+                System.out.println("[LeatherBridge] EntityCompat.withSkin found NO Identifier-wrapping implementation of " + assetInterface);
+                return null;
+            }
+            bodyAsset = Optional.of(a);
         }
+        Optional<Object> capeAsset = Optional.empty();
+        if (cape != null) {
+            Object a = makeAsset.apply(cape);
+            if (a == null) {
+                System.out.println("[LeatherBridge] EntityCompat.withSkin found NO Identifier-wrapping implementation of " + assetInterface);
+                return null;
+            }
+            capeAsset = Optional.of(a);
+        }
+        Optional<Object> elytraAsset = Optional.empty();
+        if (elytra != null) {
+            Object a = makeAsset.apply(elytra);
+            if (a == null) {
+                System.out.println("[LeatherBridge] EntityCompat.withSkin found NO Identifier-wrapping implementation of " + assetInterface);
+                return null;
+            }
+            elytraAsset = Optional.of(a);
+        }
+        Optional<Object> modelOpt = model != null ? Optional.of(model) : Optional.empty();
 
         overrideCtor.setAccessible(true);
-        Object override = overrideCtor.newInstance(Optional.empty(), Optional.of(capeAsset), Optional.of(elytraAsset), Optional.empty());
+        Object override = overrideCtor.newInstance(bodyAsset, capeAsset, elytraAsset, modelOpt);
         return (SkinTextures) withOverride.invoke(original, override);
     }
 

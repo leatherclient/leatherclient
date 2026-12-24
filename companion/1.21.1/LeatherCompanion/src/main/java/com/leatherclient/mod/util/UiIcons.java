@@ -216,4 +216,129 @@ public final class UiIcons {
         NanoVgRenderer.lineTo(cx - r, cy + r);
         NanoVgRenderer.strokePath(color, stroke(size) * 0.85f);
     }
+
+    // Filled play triangle (Singleplayer).
+    public static void play(float cx, float cy, float size, int color) {
+        if (!NanoVgRenderer.pathBegin()) return;
+        float w = size * 0.38f, h = size * 0.44f;
+        NanoVgRenderer.moveTo(cx - w * 0.7f, cy - h);
+        NanoVgRenderer.lineTo(cx + w, cy);
+        NanoVgRenderer.lineTo(cx - w * 0.7f, cy + h);
+        NanoVgRenderer.closePath();
+        NanoVgRenderer.fillPath(color);
+    }
+
+    // Compass: ring with a small diamond needle (Discover).
+    public static void compass(float cx, float cy, float size, int color) {
+        if (!NanoVgRenderer.pathBegin()) return;
+        NanoVgRenderer.circle(cx, cy, size * 0.4f);
+        NanoVgRenderer.strokePath(color, stroke(size) * 0.85f);
+        if (!NanoVgRenderer.pathBegin()) return;
+        float d = size * 0.26f, t = size * 0.12f;
+        NanoVgRenderer.moveTo(cx + d * 0.55f, cy - d);
+        NanoVgRenderer.lineTo(cx + d * 0.25f, cy + d * 0.25f);
+        NanoVgRenderer.lineTo(cx - d * 0.55f, cy + d);
+        NanoVgRenderer.lineTo(cx - d * 0.25f, cy - d * 0.25f);
+        NanoVgRenderer.closePath();
+        NanoVgRenderer.fillPath(color);
+    }
+
+    // Shopping cart (Store).
+    public static void cart(float cx, float cy, float size, int color) {
+        if (!NanoVgRenderer.pathBegin()) return;
+        float s = size * 0.42f;
+        NanoVgRenderer.moveTo(cx - s, cy - s * 0.85f);
+        NanoVgRenderer.lineTo(cx - s * 0.55f, cy - s * 0.85f);
+        NanoVgRenderer.lineTo(cx - s * 0.15f, cy + s * 0.35f);
+        NanoVgRenderer.lineTo(cx + s * 0.72f, cy + s * 0.35f);
+        NanoVgRenderer.lineTo(cx + s, cy - s * 0.42f);
+        NanoVgRenderer.lineTo(cx - s * 0.45f, cy - s * 0.42f);
+        NanoVgRenderer.strokePath(color, stroke(size) * 0.85f);
+        if (!NanoVgRenderer.pathBegin()) return;
+        NanoVgRenderer.circle(cx - s * 0.05f, cy + s * 0.72f, size * 0.09f);
+        NanoVgRenderer.circle(cx + s * 0.6f, cy + s * 0.72f, size * 0.09f);
+        NanoVgRenderer.fillPath(color);
+    }
+
+    // Three ascending bars (Stats / client hub).
+    public static void barChart(float cx, float cy, float size, int color) {
+        if (!NanoVgRenderer.pathBegin()) return;
+        float bw = size * 0.16f, gap = size * 0.1f, base = cy + size * 0.42f;
+        float[] heights = {size * 0.42f, size * 0.68f, size * 0.92f};
+        for (int i = 0; i < 3; i++) {
+            float bx = cx - (bw * 1.5f + gap) + i * (bw + gap);
+            NanoVgRenderer.rectPath(bx, base - heights[i], bw, heights[i], bw * 0.35f);
+        }
+        NanoVgRenderer.fillPath(color);
+    }
+
+    public static void chevronDown(float cx, float cy, float size, int color) {
+        if (!NanoVgRenderer.pathBegin()) return;
+        float h = size * 0.34f;
+        NanoVgRenderer.moveTo(cx - h, cy - h * 0.45f);
+        NanoVgRenderer.lineTo(cx, cy + h * 0.55f);
+        NanoVgRenderer.lineTo(cx + h, cy - h * 0.45f);
+        NanoVgRenderer.strokePath(color, stroke(size));
+    }
+
+    public static void chevronUp(float cx, float cy, float size, int color) {
+        if (!NanoVgRenderer.pathBegin()) return;
+        float h = size * 0.34f;
+        NanoVgRenderer.moveTo(cx - h, cy + h * 0.45f);
+        NanoVgRenderer.lineTo(cx, cy - h * 0.55f);
+        NanoVgRenderer.lineTo(cx + h, cy + h * 0.45f);
+        NanoVgRenderer.strokePath(color, stroke(size));
+    }
+
+    // Three slider lines with knobs (Options).
+    public static void sliders(float cx, float cy, float size, int color) {
+        if (!NanoVgRenderer.pathBegin()) return;
+        float half = size * 0.38f, gap = size * 0.22f;
+        for (int i = -1; i <= 1; i++) {
+            float y = cy + i * gap;
+            NanoVgRenderer.moveTo(cx - half, y);
+            NanoVgRenderer.lineTo(cx + half, y);
+        }
+        NanoVgRenderer.strokePath(color, stroke(size) * 0.8f);
+        if (!NanoVgRenderer.pathBegin()) return;
+        float r = size * 0.085f;
+        NanoVgRenderer.circle(cx - half * 0.35f, cy - gap, r);
+        NanoVgRenderer.circle(cx + half * 0.35f, cy, r);
+        NanoVgRenderer.circle(cx - half * 0.1f, cy + gap, r);
+        NanoVgRenderer.fillPath(color);
+    }
+
+    // Power symbol (Quit Game).
+    public static void power(float cx, float cy, float size, int color) {
+        if (!NanoVgRenderer.pathBegin()) return;
+        float r = size * 0.36f;
+        NanoVgRenderer.arc(cx, cy + size * 0.04f, r, (float) (-Math.PI / 2 + 0.65), (float) (-Math.PI / 2 + Math.PI * 2 - 0.65));
+        NanoVgRenderer.strokePath(color, stroke(size) * 0.85f);
+        if (!NanoVgRenderer.pathBegin()) return;
+        NanoVgRenderer.moveTo(cx, cy - r * 1.25f);
+        NanoVgRenderer.lineTo(cx, cy - r * 0.08f);
+        NanoVgRenderer.strokePath(color, stroke(size) * 0.85f);
+    }
+
+    // T-shirt outline (Leather Cosmetics button).
+    public static void shirt(float cx, float cy, float size, int color) {
+        if (!NanoVgRenderer.pathBegin()) return;
+        float s = size;
+        NanoVgRenderer.moveTo(cx - s * 0.15f, cy - s * 0.34f);
+        NanoVgRenderer.lineTo(cx - s * 0.44f, cy - s * 0.16f);
+        NanoVgRenderer.lineTo(cx - s * 0.30f, cy + s * 0.04f);
+        NanoVgRenderer.lineTo(cx - s * 0.20f, cy - s * 0.05f);
+        NanoVgRenderer.lineTo(cx - s * 0.20f, cy + s * 0.36f);
+        NanoVgRenderer.lineTo(cx + s * 0.20f, cy + s * 0.36f);
+        NanoVgRenderer.lineTo(cx + s * 0.20f, cy - s * 0.05f);
+        NanoVgRenderer.lineTo(cx + s * 0.30f, cy + s * 0.04f);
+        NanoVgRenderer.lineTo(cx + s * 0.44f, cy - s * 0.16f);
+        NanoVgRenderer.lineTo(cx + s * 0.15f, cy - s * 0.34f);
+        NanoVgRenderer.lineTo(cx + s * 0.06f, cy - s * 0.34f);
+        NanoVgRenderer.lineTo(cx + s * 0.06f, cy - s * 0.24f);
+        NanoVgRenderer.lineTo(cx - s * 0.06f, cy - s * 0.24f);
+        NanoVgRenderer.lineTo(cx - s * 0.06f, cy - s * 0.34f);
+        NanoVgRenderer.closePath();
+        NanoVgRenderer.strokePath(color, stroke(size) * 0.8f);
+    }
 }

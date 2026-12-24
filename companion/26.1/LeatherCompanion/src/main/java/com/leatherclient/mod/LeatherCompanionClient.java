@@ -41,6 +41,7 @@ public class LeatherCompanionClient implements ClientModInitializer {
             LOGGER.warn("Couldn't register the resource reload listener: " + t);
         }
 
+        com.leatherclient.mod.util.FreezeWatchdog.start();
         com.leatherclient.mod.hud.HudManager.init();
         com.leatherclient.mod.command.LeatherCommands.register();
         com.leatherclient.mod.dcp.DcpClient.start(); // DogeGage Chat -> game chat passthrough (idles until linked)
@@ -80,6 +81,7 @@ public class LeatherCompanionClient implements ClientModInitializer {
 
             @Override
             public void onEndTick(net.minecraft.client.Minecraft client) {
+                com.leatherclient.mod.util.FreezeWatchdog.beat();
                 com.leatherclient.mod.util.Playtest.tick(client);
                 com.leatherclient.mod.network.LeatherNetworkClient net = com.leatherclient.mod.network.LeatherNetworkClient.getInstance();
                 if (net != null) net.tickPresence();

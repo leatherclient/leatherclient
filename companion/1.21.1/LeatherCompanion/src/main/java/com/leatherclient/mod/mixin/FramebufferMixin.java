@@ -20,13 +20,18 @@ public class FramebufferMixin {
         net.minecraft.client.MinecraftClient mc = net.minecraft.client.MinecraftClient.getInstance();
         if (mc == null) return;
         boolean menuOpen = mc.currentScreen instanceof com.leatherclient.mod.gui.LeatherMenuScreen;
-        // Outside the menu NanoVG only draws the message popups (and only if the option is on); everything else
+        boolean titleOpen = mc.currentScreen instanceof net.minecraft.client.gui.screen.TitleScreen;
+        boolean vanillaTheme = mc.currentScreen != null
+                && com.leatherclient.mod.gui.VanillaScreenTheme.shouldTheme(mc.currentScreen);
+        // Outside the menu/title NanoVG only draws the message popups (and only if the option is on); everything else
         // uses the game's drawing. The GL state is saved/restored and the game's cache re-synced around it.
-        boolean popups = !menuOpen && com.leatherclient.mod.config.LeatherConfig.getNanoPopups() && com.leatherclient.mod.hud.Toasts.active();
-        if (!menuOpen && !popups) return;
+        boolean popups = !menuOpen && !titleOpen && !vanillaTheme && com.leatherclient.mod.config.LeatherConfig.getNanoPopups() && com.leatherclient.mod.hud.Toasts.active();
+        if (!menuOpen && !titleOpen && !vanillaTheme && !popups) return;
         com.leatherclient.mod.util.NanoVgRenderer.begin();
         try {
             if (menuOpen) ((com.leatherclient.mod.gui.LeatherMenuScreen) mc.currentScreen).renderNvg();
+            else if (titleOpen) com.leatherclient.mod.gui.LeatherTitleMenu.renderNvg();
+            else if (vanillaTheme) com.leatherclient.mod.gui.VanillaScreenTheme.renderNvg(mc.currentScreen);
             com.leatherclient.mod.hud.Toasts.renderNvg();
         } finally {
             com.leatherclient.mod.util.NanoVgRenderer.end();

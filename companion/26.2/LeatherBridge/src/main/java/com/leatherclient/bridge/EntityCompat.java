@@ -117,16 +117,28 @@ public class EntityCompat {
     // register it as leathercompanion:dynamic_cape_<n> in TextureManager, so both fields have to be
     // that exact id.
     public static PlayerSkin withCape(PlayerSkin original, Identifier cape, Identifier elytra) {
+        return withSkin(original, null, null, cape, elytra);
+    }
+
+    /** Replaces any combination of body skin texture, skin model ("classic"/"slim") and cape. */
+    public static PlayerSkin withSkin(PlayerSkin original, Identifier skin, String modelName, Identifier cape, Identifier elytra) {
         try {
-            PlayerSkin.Patch patch = PlayerSkin.Patch.create(
-                Optional.empty(),
-                Optional.of(new ClientAsset.ResourceTexture(cape, cape)),
-                Optional.of(new ClientAsset.ResourceTexture(elytra, elytra)),
-                Optional.empty()
-            );
+            Optional<ClientAsset.ResourceTexture> body = skin != null
+                ? Optional.of(new ClientAsset.ResourceTexture(skin, skin)) : Optional.empty();
+            Optional<ClientAsset.ResourceTexture> capeOpt = cape != null
+                ? Optional.of(new ClientAsset.ResourceTexture(cape, cape)) : Optional.empty();
+            Optional<ClientAsset.ResourceTexture> elytraOpt = elytra != null
+                ? Optional.of(new ClientAsset.ResourceTexture(elytra, elytra)) : Optional.empty();
+            Optional<net.minecraft.world.entity.player.PlayerModelType> modelOpt = Optional.empty();
+            if (modelName != null && !modelName.isEmpty()) {
+                modelOpt = Optional.of("slim".equalsIgnoreCase(modelName)
+                    ? net.minecraft.world.entity.player.PlayerModelType.SLIM
+                    : net.minecraft.world.entity.player.PlayerModelType.WIDE);
+            }
+            PlayerSkin.Patch patch = PlayerSkin.Patch.create(body, capeOpt, elytraOpt, modelOpt);
             return original.with(patch);
         } catch (Throwable t) {
-            System.out.println("[LeatherBridge] EntityCompat.withCape failed: " + t);
+            System.out.println("[LeatherBridge] EntityCompat.withSkin failed: " + t);
             return original;
         }
     }

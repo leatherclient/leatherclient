@@ -382,6 +382,10 @@ public class LeatherNetworkClient {
         sseThread.start();
     }
 
+    private static boolean hasString(JsonObject o, String key) {
+        return o != null && o.has(key) && !o.get(key).isJsonNull() && o.get(key).isJsonPrimitive();
+    }
+
     private void handleMessage(String message) {
         try {
             JsonPacket packet = GSON.fromJson(message, JsonPacket.class);
@@ -399,29 +403,39 @@ public class LeatherNetworkClient {
                     needsRefresh = true;
                     break;
 
+                // Someone (possibly us, from another device) equipped a cape or badge. Patch the cached
+                // user in place so tab/nametag badges and capes change on the next frame, with no sync.
                 case "USER_EQUIP": {
-                    com.google.gson.JsonObject eo = packet.data.getAsJsonObject();
-                    String who = eo.has("mcName") && !eo.get("mcName").isJsonNull() ? eo.get("mcName").getAsString() : null;
+                    JsonObject eo = packet.data.getAsJsonObject();
+                    String who = hasString(eo, "mcName") ? eo.get("mcName").getAsString() : null;
                     if (who == null) break;
-                    String cape = eo.has("equippedBackPaper") && !eo.get("equippedBackPaper").isJsonNull() ? eo.get("equippedBackPaper").getAsString() : null;
-                    String badge = eo.has("badgeType") && !eo.get("badgeType").isJsonNull() ? eo.get("badgeType").getAsString() : null;
-                    String color = eo.has("badgeColor") && !eo.get("badgeColor").isJsonNull() ? eo.get("badgeColor").getAsString() : null;
-                    LeatherUserData u = getUserData(who);
-                    if (u != null) {
-                        u.equippedBackPaper = cape;
-                        u.badgeType = badge;
-                        u.badgeColor = color;
+                    String cape = hasString(eo, "equippedBackPaper") ? eo.get("equippedBackPaper").getAsString() : null;
+                    String badge = hasString(eo, "badgeType") ? eo.get("badgeType").getAsString() : null;
+                    String color = hasString(eo, "badgeColor") ? eo.get("badgeColor").getAsString() : null;
+                    LeatherUserData user = leatherUsersMap.get(who.toLowerCase());
+                    if (user != null) {
+                        user.equippedBackPaper = cape;
+                        user.badgeType = badge;
+                        user.badgeColor = color;
                     }
                     ProfileData p = profile;
                     if (p != null && p.name != null && p.name.equalsIgnoreCase(who)) {
                         p.equippedBackPaper = cape;
                         p.badgeType = badge;
                         if (color != null) p.badgeColor = color;
+                        if (capes != null) capes.equipped = cape;
                     }
                     break;
                 }
-
                     
+                case "USER_SKIN": {
+                    com.google.gson.JsonObject so = packet.data.getAsJsonObject();
+                    String who = so.has("mcName") && !so.get("mcName").isJsonNull() ? so.get("mcName").getAsString() : null;
+                    String at = so.has("accountType") && !so.get("accountType").isJsonNull() ? so.get("accountType").getAsString() : null;
+                    if (who != null) SkinManager.invalidate(who, at);
+                    break;
+                }
+
                 case "MSG":
                     JsonObject msgObj = packet.data.getAsJsonObject();
                     MessageData m = new MessageData();
@@ -729,6 +743,12 @@ public class LeatherNetworkClient {
     private volatile CapesData capes;
     private volatile long capesRequestedAt;
 
+    // Last failed cosmetic equip from the server (e.g. the 429 "Fuck you"), drawn in the Profile tab.
+    private volatile String cosmeticError;
+    private volatile long cosmeticErrorAt;
+
+    public String getCosmeticError() { return cosmeticError; }
+
     public CapesData getCapes() { return capes; }
 
     // Throttled: the cosmetics page calls this every frame it's open, and the list only needs a refresh
@@ -763,13 +783,17 @@ public class LeatherNetworkClient {
             for (CapeOption option : current.capes) if (id.equals(option.id)) name = option.name;
         }
         final String shown = id == null ? "No back-paper" : (name != null ? name : id);
-        postAsync("/user/equip", obj, ok -> {
+        postAsyncResult("/user/equip", obj, (ok, error) -> {
             if (ok) {
                 if (profile != null) profile.equippedBackPaper = id;
                 if (capes != null) capes.equipped = id;
                 capesRequestedAt = 0;
+                cosmeticError = null;
+            } else {
+                cosmeticError = error != null ? error : "Couldn't equip " + shown + ".";
+                cosmeticErrorAt = System.currentTimeMillis();
             }
-            notifyAction("Equipped " + shown + ".", "Couldn't equip " + shown + ".", ok);
+            notifyAction("Equipped " + shown + ".", error != null ? error : "Couldn't equip " + shown + ".", ok);
         });
     }
 
@@ -779,6 +803,8 @@ public class LeatherNetworkClient {
         public String name;
         public String description;
         public String color;
+        public String fillUrl;
+        public String outlineUrl;
     }
 
     private volatile java.util.List<BadgeInfo> badgeCatalog;
@@ -830,11 +856,23 @@ public class LeatherNetworkClient {
         String shown = id == null ? "default" : id;
         postAsyncResult("/user/equip", obj, (success, error) -> {
             if (success) {
-                if (profile != null) profile.badgeType = id;
+                if (profile != null) {
+                    profile.badgeType = id;
+                    java.util.List<BadgeInfo> catalog = badgeCatalog;
+                    if (catalog != null) {
+                        for (BadgeInfo info : catalog) {
+                            if (info.id != null && info.id.equals(id) && info.color != null) profile.badgeColor = info.color;
+                        }
+                    }
+                }
                 badgesRequestedAt = 0;
+                cosmeticError = null;
+            } else {
+                cosmeticError = error != null ? error : "Couldn't equip that badge.";
+                cosmeticErrorAt = System.currentTimeMillis();
             }
             notifyAction("Equipped the " + shown + " badge.",
-                error != null ? "Couldn't equip badge: " + error : "Couldn't equip that badge.", success);
+                error != null ? error : "Couldn't equip that badge.", success);
         });
     }
 

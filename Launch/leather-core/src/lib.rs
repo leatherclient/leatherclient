@@ -450,6 +450,10 @@ pub struct LauncherSettings {
     pub open_manager_on_launch: bool,
     /// Open the Instance Manager inside the main window. Off opens it in its own window.
     pub embedded_instance_manager: bool,
+    /// Hide the Overview tab in the Instance Manager.
+    pub disable_instance_manager_overview: bool,
+    /// Put the Instance Manager's instance header and Launch actions at the bottom.
+    pub instance_manager_header_bottom: bool,
     pub appearance: Appearance,
 }
 
@@ -603,6 +607,8 @@ impl Default for LauncherSettings {
             mods_page_enabled: true,
             open_manager_on_launch: false,
             embedded_instance_manager: true,
+            disable_instance_manager_overview: false,
+            instance_manager_header_bottom: false,
             appearance: Appearance::default(),
         }
     }
@@ -980,6 +986,8 @@ pub fn set_settings(state: State<'_, AppState>, settings: LauncherSettings) -> R
         mods_page_enabled: settings.mods_page_enabled,
         open_manager_on_launch: settings.open_manager_on_launch,
         embedded_instance_manager: settings.embedded_instance_manager,
+        disable_instance_manager_overview: settings.disable_instance_manager_overview,
+        instance_manager_header_bottom: settings.instance_manager_header_bottom,
         appearance: settings.appearance,
     };
     let changed = load_settings(&state.launcher_dir).hacker_mode != safe.hacker_mode;
@@ -1837,6 +1845,290 @@ pub async fn refresh_session(uuid: &str) -> Result<String, String> {
         },
     )?;
     Ok(session.token)
+}
+
+async fn skin_session_token(uuid: &str) -> Result<String, String> {
+    let stored = load_tokens(uuid)
+        .ok_or("Microsoft login is missing or expired. Sign in again under Accounts.")?;
+    if !stored.access_token.is_empty()
+        && (stored.expires_at == 0 || stored.expires_at > chrono::Utc::now().timestamp() + 60)
+    {
+        Ok(stored.access_token)
+    } else {
+        refresh_session(uuid).await
+    }
+}
+
+fn mojang_error(status: reqwest::StatusCode, text: &str) -> String {
+    let msg = serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .and_then(|v| {
+            v["errorMessage"].as_str()
+                .or_else(|| v["error"].as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| text.chars().take(180).collect::<String>());
+    if status.as_u16() == 401 {
+        "Microsoft login expired. Sign in again under Accounts, then retry.".to_string()
+    } else {
+        format!("Mojang rejected the skin (HTTP {}): {}", status.as_u16(), msg)
+    }
+}
+
+/// Uploads a 64×64 PNG to the active Minecraft account using the official Mojang skin API.
+/// The session token is refreshed first when needed; nothing is sent to Leather's own API.
+/// Fetch the head face of a Microsoft/Mojang account straight from Mojang's session server
+/// (the official skin texture), compositing the hat overlay on top and returning 64x64 RGBA.
+pub async fn fetch_minecraft_head(uuid: &str) -> Option<(u32, u32, Vec<u8>)> {
+    let client = reqwest::Client::builder()
+        .user_agent("LeatherClient/1.2.2")
+        .build()
+        .ok()?;
+    let profile: serde_json::Value = client
+        .get(format!("https://sessionserver.mojang.com/session/minecraft/profile/{uuid}"))
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let b64 = profile["properties"]
+        .as_array()?
+        .iter()
+        .find(|p| p["name"] == "textures")?["value"]
+        .as_str()?;
+    use base64::Engine;
+    let decoded = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    let text: serde_json::Value = serde_json::from_slice(&decoded).ok()?;
+    let url = text["textures"]["SKIN"]["url"].as_str()?;
+    let bytes = client.get(url).send().await.ok()?.bytes().await.ok()?;
+    let img = ::image::load_from_memory(&bytes).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    let mut face = ::image::RgbaImage::from_pixel(8, 8, ::image::Rgba([0, 0, 0, 0]));
+    let mut blit = |sx: u32, sy: u32| {
+        if sx + 8 > w || sy + 8 > h {
+            return;
+        }
+        for y in 0..8 {
+            for x in 0..8 {
+                let p = *img.get_pixel(sx + x, sy + y);
+                let a = p[3] as f32 / 255.0;
+                if a <= 0.0 {
+                    continue;
+                }
+                let d = face.get_pixel_mut(x, y);
+                let da = d[3] as f32 / 255.0;
+                let na = a + da * (1.0 - a);
+                if na <= 0.0 {
+                    continue;
+                }
+                let comp = |s: u8, dst: u8| -> u8 {
+                    ((s as f32 * a + dst as f32 * da * (1.0 - a)) / na).round().clamp(0.0, 255.0) as u8
+                };
+                *d = ::image::Rgba([
+                    comp(p[0], d[0]),
+                    comp(p[1], d[1]),
+                    comp(p[2], d[2]),
+                    (na * 255.0).round().clamp(0.0, 255.0) as u8,
+                ]);
+            }
+        }
+    };
+    blit(8, 8);
+    if w >= 64 && h >= 32 {
+        blit(40, 8);
+    }
+    let mut out = Vec::with_capacity(64 * 64 * 4);
+    for y in 0..64u32 {
+        for x in 0..64u32 {
+            out.extend_from_slice(&face.get_pixel(x / 8, y / 8).0);
+        }
+    }
+    Some((64, 64, out))
+}
+
+/// Fetches the head face (with hat overlay) of a Leather custom skin for `mc_name` from the
+/// Leather skin service, returning 64x64 RGBA. None when the account has no linked Leather skin.
+pub async fn fetch_leather_skin_head(mc_name: &str, account_type: &str) -> Option<(u32, u32, Vec<u8>)> {
+    use base64::Engine;
+    let client = reqwest::Client::builder()
+        .user_agent("LeatherClient/1.2.2")
+        .build()
+        .ok()?;
+    let mut url = reqwest::Url::parse(&api_base()).ok()?;
+    url.path_segments_mut()
+        .ok()?
+        .pop_if_empty()
+        .push("api")
+        .push("skins")
+        .push(mc_name);
+    let ty = if account_type == "offline" || account_type == "cracked" { "cracked" } else { "msa" };
+    url.query_pairs_mut().append_pair("account_type", ty);
+    let resp = client.get(url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let data: serde_json::Value = resp.json().await.ok()?;
+    let b64 = data["imageBase64"].as_str()?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    let img = ::image::load_from_memory(&bytes).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    if w < 48 || h < 16 {
+        return None;
+    }
+    let mut face = ::image::RgbaImage::from_pixel(8, 8, ::image::Rgba([0, 0, 0, 0]));
+    let mut blit = |sx: u32, sy: u32| {
+        if sx + 8 > w || sy + 8 > h {
+            return;
+        }
+        for y in 0..8 {
+            for x in 0..8 {
+                let p = *img.get_pixel(sx + x, sy + y);
+                let a = p[3] as f32 / 255.0;
+                if a <= 0.0 {
+                    continue;
+                }
+                let d = face.get_pixel_mut(x, y);
+                let da = d[3] as f32 / 255.0;
+                let na = a + da * (1.0 - a);
+                if na <= 0.0 {
+                    continue;
+                }
+                let comp = |s: u8, dst: u8| -> u8 {
+                    ((s as f32 * a + dst as f32 * da * (1.0 - a)) / na).round().clamp(0.0, 255.0) as u8
+                };
+                *d = ::image::Rgba([
+                    comp(p[0], d[0]),
+                    comp(p[1], d[1]),
+                    comp(p[2], d[2]),
+                    (na * 255.0).round().clamp(0.0, 255.0) as u8,
+                ]);
+            }
+        }
+    };
+    blit(8, 8);
+    blit(40, 8);
+    let mut out = Vec::with_capacity(64 * 64 * 4);
+    for y in 0..64u32 {
+        for x in 0..64u32 {
+            out.extend_from_slice(&face.get_pixel(x / 8, y / 8).0);
+        }
+    }
+    Some((64, 64, out))
+}
+
+/// Uploads a 64×64 PNG as a Leather custom skin for an offline/cracked (or linked) account to the
+/// Leather skin service. Requires the account's linked Discord owner token; companions fetch the
+/// stored skin and render it in-game for other LeatherClient users.
+pub async fn upload_leather_skin(
+    mc_name: &str,
+    account_type: &str,
+    discord_token: &str,
+    model: &str,
+    png: &[u8],
+) -> Result<(), String> {
+    if png.len() < 8 || &png[..8] != b"\x89PNG\r\n\x1a\n" {
+        return Err("Skin must be a valid PNG file.".into());
+    }
+    if png.len() > 64 * 1024 {
+        return Err("Skin PNG is too large (max 64 KB).".into());
+    }
+    use base64::Engine;
+    let image = base64::engine::general_purpose::STANDARD.encode(png);
+    let mut url = reqwest::Url::parse(&api_base()).map_err(|e| e.to_string())?;
+    url.path_segments_mut()
+        .map_err(|_| "Invalid Leather API URL".to_string())?
+        .push("api")
+        .push("user")
+        .push(mc_name)
+        .push("skin");
+    let res = reqwest::Client::new()
+        .post(url)
+        .json(&serde_json::json!({
+            "discordToken": discord_token,
+            "accountType": account_type,
+            "model": if model == "slim" { "slim" } else { "classic" },
+            "image": image,
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("Could not reach Leather Network: {e}"))?;
+    let status = res.status();
+    let data: serde_json::Value = res.json().await.unwrap_or(serde_json::Value::Null);
+    if status.is_success() {
+        Ok(())
+    } else {
+        Err(data["error"]
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("Leather skin upload failed (HTTP {}).", status.as_u16())))
+    }
+}
+
+pub async fn upload_minecraft_skin(
+    uuid: &str,
+    account_type: &str,
+    model: &str,
+    png: &[u8],
+) -> Result<(), String> {
+    if account_type != "msa" {
+        return Err("Skin changing needs a Microsoft account. Offline accounts don't have a Mojang skin.".into());
+    }
+    if png.len() < 8 || &png[..8] != b"\x89PNG\r\n\x1a\n" {
+        return Err("Skin must be a valid PNG file.".into());
+    }
+    let token = skin_session_token(uuid).await?;
+    let variant = if model == "slim" { "slim" } else { "classic" };
+    let boundary = format!("----LeatherSkin{}", chrono::Utc::now().timestamp_millis());
+    let mut body = Vec::with_capacity(png.len() + 512);
+    {
+        use std::io::Write;
+        write!(
+            body,
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"variant\"\r\n\r\n{variant}\r\n\
+             --{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"skin.png\"\r\n\
+             Content-Type: image/png\r\n\r\n"
+        )
+        .map_err(|e| e.to_string())?;
+        body.extend_from_slice(png);
+        write!(body, "\r\n--{boundary}--\r\n").map_err(|e| e.to_string())?;
+    }
+    let res = reqwest::Client::new()
+        .post("https://api.minecraftservices.com/minecraft/profile/skins")
+        .header("Authorization", format!("Bearer {token}"))
+        .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
+        .body(body)
+        .send()
+        .await
+        .map_err(|e| format!("Could not reach Mojang: {e}"))?;
+    let status = res.status();
+    if status.is_success() {
+        Ok(())
+    } else {
+        let text = res.text().await.unwrap_or_default();
+        Err(mojang_error(status, &text))
+    }
+}
+
+/// Resets the active Minecraft account's skin to the default via Mojang's API.
+pub async fn reset_minecraft_skin(uuid: &str, account_type: &str) -> Result<(), String> {
+    if account_type != "msa" {
+        return Err("Skin reset needs a Microsoft account.".into());
+    }
+    let token = skin_session_token(uuid).await?;
+    let res = reqwest::Client::new()
+        .delete("https://api.minecraftservices.com/minecraft/profile/skins/active")
+        .header("Authorization", format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| format!("Could not reach Mojang: {e}"))?;
+    let status = res.status();
+    if status.is_success() {
+        Ok(())
+    } else {
+        let text = res.text().await.unwrap_or_default();
+        Err(mojang_error(status, &text))
+    }
 }
 
 // Authentication responses contain credentials. Log only status labels, never response bodies.
@@ -4863,6 +5155,13 @@ pub async fn launch_game(
     cmd_args.extend(jvm_args);
     cmd_args.push(main_class);
     cmd_args.extend(game_args);
+    // 26.3's RenderPearl GL backend passes LWJGL's GL provider path to SDL. On a Wayland
+    // session that is libEGL.so.1, which SDL rejects ("Could not retrieve OpenGL functions")
+    // and 26.3 falls back to Vulkan; force OpenGL so it never silently swaps backends.
+    if cfg!(target_os = "linux") && version_id == "26.3" {
+        cmd_args.push("--graphicsBackend".to_string());
+        cmd_args.push("opengl".to_string());
+    }
 
     // --accessToken is a live session token; anyone reading the log could play as this account.
     let mut printable = cmd_args.join(" ");
@@ -4885,6 +5184,15 @@ pub async fn launch_game(
         cmd.env_remove("WEBKIT_DISABLE_COMPOSITING_MODE");
         cmd.env_remove("WEBKIT_DISABLE_DMABUF_RENDERER");
         cmd.env_remove("GDK_BACKEND");
+        if version_id == "26.3" {
+            // LWJGL 3.4.3 picks EGL for GL on Wayland sessions, but 26.3 hands that path
+            // to SDL_GL_LoadLibrary, which only works with GLX/GL on X11. Present an X11
+            // session so LWJGL picks libGLX.so.0 and SDL uses x11 + OpenGL.
+            cmd.env("XDG_SESSION_TYPE", "x11");
+            cmd.env("SDL_VIDEO_DRIVER", "x11");
+            cmd.env_remove("WAYLAND_DISPLAY");
+            cmd.env_remove("EGL_PLATFORM");
+        }
         strip_appimage_env(&mut cmd);
         // Own process group, so signals aimed at the launcher don't reach the game.
         use std::os::unix::process::CommandExt;

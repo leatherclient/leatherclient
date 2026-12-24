@@ -3,7 +3,6 @@ package com.leatherclient.mod.gui;
 import com.leatherclient.mod.hud.HudManager;
 import com.leatherclient.mod.hud.HudModule;
 import com.leatherclient.mod.hud.modules.CrosshairModule;
-import com.leatherclient.mod.hud.modules.LoadoutModule;
 import com.leatherclient.mod.hud.modules.ZoomModule;
 import com.leatherclient.mod.config.LeatherConfig;
 import com.leatherclient.mod.util.RoundedUtil;
@@ -23,13 +22,13 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
     // Sidebar nav tabs (replaces the old top-tab Mods/Socials pair - matches the new mockups).
     // Position changer isn't a tab id; clicking it just flips isEditingHud like before.
     private static final int TAB_MODS = 0;
-    private static final int TAB_SOCIAL = 1;
+    public static final int TAB_SOCIAL = 1;
     private static final int TAB_SCREENSHOTS = 2;
-    private static final int TAB_PROFILE = 3;
+    public static final int TAB_PROFILE = 3;
     private static final int TAB_PARTIES = 4;
     private static final int TAB_PRIVACY = 5;
     private static final int TAB_DCP = 7;      // DogeGage Chat (beta placeholder)
-    private static final int TAB_SETTINGS = 6; // opened by the profile-card / Social gear, not a nav item
+    public static final int TAB_SETTINGS = 6; // opened by the profile-card / Social gear, not a nav item
     public static final int TAB_BROWSE = 8;    // Leather Browse (Modrinth); also opened directly by its keybind
 
     private static final int SIDEBAR_W = 150;
@@ -56,7 +55,6 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
     private final java.util.Map<HudModule, int[]> editorBoxes = new java.util.HashMap<>();
     private HudModule customizingModule = null;
     private boolean listeningForKeybind = false;
-    private boolean listeningForLoadKey = false;
 
     private boolean isEditingHud = false;
     private boolean isEditingBadge = false;
@@ -512,7 +510,7 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
     }
 
     private static final Object MINUS_KEY = new Object(), PLUS_KEY = new Object(), BACK_KEY = new Object(),
-            KEYBIND_KEY = new Object(), LOADKEY_KEY = new Object(), ZOOMMODE_KEY = new Object(), GEAR_KEY = new Object(),
+            KEYBIND_KEY = new Object(), ZOOMMODE_KEY = new Object(), GEAR_KEY = new Object(),
             INVITE_KEY = new Object(), LEAVE_KEY = new Object(), DCP_ACK_KEY = new Object(), DCP_BTN_KEY = new Object(),
             EXIT_EDIT_KEY = new Object();
 
@@ -1133,8 +1131,7 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
         UiRender.text(UiRender.fit(customizingModule.getName() + " Settings", backX - 10 - startX), startX, startY, MenuTheme.ACCENT);
 
         // Keybind Setting
-        boolean loadoutModule = customizingModule instanceof LoadoutModule;
-        UiRender.text(UiRender.fit(loadoutModule ? "Save key:" : "Keybind:", 66), startX, startY + 30, MenuTheme.TEXT);
+        UiRender.text(UiRender.fit("Keybind:", 66), startX, startY + 30, MenuTheme.TEXT);
         String keyName = customizingModule.getKeybind() > 0 ? keyName(customizingModule.getKeybind()) : "NONE";
         if (keyName == null && customizingModule.getKeybind() > 0) keyName = "KEY_" + customizingModule.getKeybind();
         if (listeningForKeybind) keyName = "PRESS KEY...";
@@ -1146,19 +1143,6 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
         UiRender.textCentered(UiRender.fit(keyName, 100, 8.5f), keyBtnX + 55, keyBtnY + 11, MenuTheme.TEXT, 8.5f);
         int bottom = keyBtnY + 22;
 
-        if (loadoutModule) {
-            int loadKey = LeatherConfig.getLoadoutLoadKey();
-            String loadName = loadKey > 0 ? keyName(loadKey) : "NONE";
-            if (loadName == null && loadKey > 0) loadName = "KEY_" + loadKey;
-            if (listeningForLoadKey) loadName = "PRESS KEY...";
-            int loadBtnY = keyBtnY + 30;
-            boolean hoverLoad = mouseX >= keyBtnX && mouseX <= keyBtnX + 110 && mouseY >= loadBtnY && mouseY <= loadBtnY + 22;
-            UiRender.text(UiRender.fit("Load key:", 66), startX, loadBtnY + 5, MenuTheme.TEXT);
-            UiRender.roundedRect(keyBtnX, loadBtnY, 110, 22, 5, fx.color(LOADKEY_KEY, hoverLoad, MenuTheme.CONTROL, MenuTheme.CONTROL_HOVER));
-            UiRender.textCentered(UiRender.fit(loadName, 100, 8.5f), keyBtnX + 55, loadBtnY + 11, MenuTheme.TEXT, 8.5f);
-            UiRender.text(UiRender.fit("Only works while this module is on. Right-click a key to clear it.", panelX + panelW - 24 - startX, 7.5f), startX, loadBtnY + 34, MenuTheme.TEXT2, 7.5f);
-            bottom = Math.max(bottom, loadBtnY + 46);
-        }
 
         // Zoom Module Specific Settings (Hold to Zoom option!)
         if (customizingModule instanceof ZoomModule) {
@@ -1410,7 +1394,6 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
             if (in(mouseX, mouseY, backX, startY - 4, 60, 20)) {
                 customizingModule = null;
                 listeningForKeybind = false;
-                listeningForLoadKey = false;
                 return;
             }
 
@@ -1423,16 +1406,9 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
                     customizingModule.setKeybind(-1);
                     listeningForKeybind = false;
                 }
-                listeningForLoadKey = false;
                 return;
             }
 
-            if (customizingModule instanceof LoadoutModule && mouseX >= keyBtnX && mouseX <= keyBtnX + 110 && mouseY >= keyBtnY + 30 && mouseY <= keyBtnY + 52) {
-                listeningForKeybind = false;
-                listeningForLoadKey = button == 0;
-                if (button == 1) LeatherConfig.setLoadoutLoadKey(-1);
-                return;
-            }
 
             // Zoom Module Mode Toggle
             if (customizingModule instanceof ZoomModule) {
@@ -1587,11 +1563,6 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
                 return true;
             }
             return badgeEditor.key(keyCode, modifiers);
-        }
-        if (listeningForLoadKey) {
-            LeatherConfig.setLoadoutLoadKey(keyCode == InputConstants.KEY_ESCAPE ? -1 : keyCode);
-            listeningForLoadKey = false;
-            return true;
         }
         if (listeningForKeybind && customizingModule != null) {
             if (keyCode == InputConstants.KEY_ESCAPE) {

@@ -136,6 +136,7 @@ tasks.register('obfuscateJar', ProGuardTask) {
 	keepattributes '*'
 
 	keep 'class com.leatherclient.mod.LeatherCompanionClient { *; }'
+	keep 'class com.leatherclient.mod.gui.BackgroundPicker { public static void main(java.lang.String[]); }'
 	keep 'class com.leatherclient.mod.mixin.** { *; }'
 	keep 'class com.leatherclient.mod.network.LeatherNetworkClient$* { *; }'
 	keep 'class com.leatherclient.mod.network.AuthPayloads$* { *; }'

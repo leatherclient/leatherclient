@@ -283,6 +283,118 @@ public class RenderCompat {
     }
 
 
+    // ---- Full-screen texture fill (per-screen background image) ----
+    // 1.21.1 draws textures through DrawContext#drawTexture(Identifier,...); 1.21.11 requires a
+    // RenderPipeline first arg and returns a Matrix3x2fStack instead of a MatrixStack. Resolve both
+    // shapes at runtime and use the GUI_TEXTURED pipeline so callers don't depend on either version.
+    private static Method fillTex9, fillTex10;
+    private static Object fillPipeline;
+    private static boolean fillTexInit = false;
+
+    private static void initFillTexture() {
+        if (fillTexInit) return;
+        fillTexInit = true;
+        for (Method m : DrawContext.class.getMethods()) {
+            Class<?>[] p = m.getParameterTypes();
+            if (m.getReturnType() != void.class) continue;
+            if (p.length == 9 && p[0] == Identifier.class) {
+                if (p[1] == int.class && p[2] == int.class
+                        && (p[3] == float.class || p[3] == int.class)
+                        && (p[4] == float.class || p[4] == int.class)
+                        && p[5] == int.class && p[6] == int.class && p[7] == int.class && p[8] == int.class) {
+                    if (fillTex9 == null) fillTex9 = m;
+                }
+            } else if (p.length == 10 && p[1] == Identifier.class) {
+                if (p[2] == int.class && p[3] == int.class
+                        && (p[4] == float.class || p[4] == int.class)
+                        && (p[5] == float.class || p[5] == int.class)
+                        && p[6] == int.class && p[7] == int.class && p[8] == int.class && p[9] == int.class) {
+                    fillTex10 = m;
+                }
+            }
+        }
+        if (fillTex10 != null) {
+            try {
+                Class<?> pipelines = Class.forName("net.minecraft.class_10799");
+                java.lang.reflect.Field f = null;
+                try {
+                    f = pipelines.getDeclaredField("field_56883"); // RenderPipelines.GUI_TEXTURED
+                } catch (NoSuchFieldException ignored) {
+                }
+                if (f == null) {
+                    for (java.lang.reflect.Field cand : pipelines.getDeclaredFields()) {
+                        if (java.lang.reflect.Modifier.isStatic(cand.getModifiers())
+                                && cand.getType() == fillTex10.getParameterTypes()[0]) {
+                            f = cand;
+                            break;
+                        }
+                    }
+                }
+                if (f != null) {
+                    f.setAccessible(true);
+                    Object v = f.get(null);
+                    if (v != null && fillTex10.getParameterTypes()[0].isInstance(v)) fillPipeline = v;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static void invokeFillDraw(DrawContext context, Identifier id, int texW, int texH) throws Exception {
+        if (fillTex10 != null && fillPipeline != null) {
+            Class<?>[] p = fillTex10.getParameterTypes();
+            fillTex10.invoke(context, fillPipeline, id, 0, 0,
+                    p[4] == float.class ? (Object) Float.valueOf(0f) : (Object) Integer.valueOf(0),
+                    p[5] == float.class ? (Object) Float.valueOf(0f) : (Object) Integer.valueOf(0),
+                    texW, texH, texW, texH);
+        } else if (fillTex9 != null) {
+            Class<?>[] p = fillTex9.getParameterTypes();
+            fillTex9.invoke(context, id, 0, 0,
+                    p[3] == float.class ? (Object) Float.valueOf(0f) : (Object) Integer.valueOf(0),
+                    p[4] == float.class ? (Object) Float.valueOf(0f) : (Object) Integer.valueOf(0),
+                    texW, texH, texW, texH);
+        }
+    }
+
+    public static void drawTextureFill(DrawContext context, Identifier id, int screenW, int screenH, int texW, int texH) {
+        if (context == null || id == null || screenW <= 0 || screenH <= 0 || texW <= 0 || texH <= 0) return;
+        initFillTexture();
+        if (fillTex9 == null && (fillTex10 == null || fillPipeline == null)) return;
+        Object matrices;
+        try {
+            Method gm = DrawContext.class.getMethod("method_51448"); // getMatrices()
+            gm.setAccessible(true);
+            matrices = gm.invoke(context);
+        } catch (Throwable t) {
+            return;
+        }
+        if (matrices == null) return;
+        float sx = screenW / (float) texW, sy = screenH / (float) texH;
+        boolean joml = matrices.getClass().getName().contains("Matrix3x2fStack");
+        boolean pushed = false;
+        try {
+            if (joml) {
+                matrices.getClass().getMethod("pushMatrix").invoke(matrices);
+                pushed = true;
+                matrices.getClass().getMethod("scale", float.class, float.class).invoke(matrices, sx, sy);
+            } else {
+                matrices.getClass().getMethod("method_22903").invoke(matrices); // push
+                pushed = true;
+                matrices.getClass().getMethod("method_22905", float.class, float.class, float.class).invoke(matrices, sx, sy, 1f);
+            }
+            invokeFillDraw(context, id, texW, texH);
+        } catch (Throwable ignored) {
+        } finally {
+            if (pushed) {
+                try {
+                    if (joml) matrices.getClass().getMethod("popMatrix").invoke(matrices);
+                    else matrices.getClass().getMethod("method_22909").invoke(matrices);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
     public static NativeImageBackedTexture createTexture(NativeImage image) {
         try {
             for (Constructor<?> c : NativeImageBackedTexture.class.getConstructors()) {

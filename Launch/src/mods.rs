@@ -2,7 +2,7 @@
 //! enable switches and delete, a Modrinth browser with one-click install, and the update picker.
 //! The list/browser/update state is the Instance Manager's own (`manager::Files`, `manager::Updates`),
 //! and both screens run the same `leather_core` calls.
-use crate::manager::{meta_key, Files, Updates};
+use crate::manager::{elide, meta_key, Files, Updates};
 use crate::{icons, smooth_scroll, theme, Message};
 use iced::widget::{button, checkbox, column, container, image, pick_list, row, scrollable, space, stack, text, text_input};
 use iced::{Alignment, Color, ContentFit, Element, Fill, Length};
@@ -162,7 +162,7 @@ fn search<'a>(placeholder: &'a str, value: &'a str, on: fn(String) -> Msg, width
 
 fn scroll<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     smooth_scroll::smooth(
-        scrollable(container(content).padding(iced::Padding { right: 12.0, ..Default::default() }))
+        scrollable(container(content).width(Fill).padding(iced::Padding { right: 12.0, ..Default::default() }))
             .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(8).scroller_width(6).margin(0)))
             .style(theme::scroll)
             .width(Fill)
@@ -345,31 +345,42 @@ fn mod_card<'a>(f: &'a Files, x: &'a ModInfo, name: &'a str) -> Element<'a, Mess
         Some(h) => image(h.clone()).width(40).height(40).content_fit(ContentFit::Cover).border_radius(8).opacity(fade).into(),
         None => container(icons::package(18.0, Color::from_rgb(0.659, 0.333, 0.969))).center(40).style(theme::inst_badge(false)).into(),
     };
-    let version = meta.and_then(|mm| mm.version.as_deref()).unwrap_or("Local File");
+    let display = elide(name, 20);
+    let version = elide(meta.and_then(|mm| mm.version.as_deref()).unwrap_or("Local File"), 18);
     let file = x.filename.clone();
+    let toggle_file = file.clone();
+    let controls = row![
+        checkbox(x.enabled)
+            .on_toggle(move |_| m(Msg::Toggle(toggle_file.clone())))
+            .size(16)
+            .style(theme::blue_checkbox),
+        button(icons::trash(15.0, theme::RED_SOFT))
+            .padding(6)
+            .style(theme::plain_icon_button)
+            .on_press(m(Msg::AskDelete(file))),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
     container(
         row![
             icon,
-            column![
-                text(name).size(14).font(theme::SEMIBOLD).color(Color { a: fade, ..theme::TEXT }).wrapping(iced::widget::text::Wrapping::None),
+            container(column![
+                text(display).size(14).font(theme::SEMIBOLD).color(Color { a: fade, ..theme::TEXT }).wrapping(iced::widget::text::Wrapping::None),
                 text(version).size(12).color(theme::TEXT_MUTED).wrapping(iced::widget::text::Wrapping::None),
             ]
-            .spacing(2)
-            .width(Fill),
-            checkbox(x.enabled).on_toggle({
-                let file = file.clone();
-                move |_| m(Msg::Toggle(file.clone()))
-            })
-            .size(14)
-            .style(theme::blue_checkbox),
-            button(icons::trash(15.0, theme::RED_SOFT)).padding(7).style(theme::plain_icon_button).on_press(m(Msg::AskDelete(file))),
+            .spacing(2))
+            .width(Fill)
+            .clip(true),
+            controls,
         ]
-        .spacing(10)
-        .align_y(Alignment::Center),
+        .spacing(12)
+        .align_y(Alignment::Center)
+        .width(Fill),
     )
     .width(Fill)
     .padding(14)
     .style(theme::inst_card(false, false))
+    .clip(true)
     .into()
 }
 
@@ -413,13 +424,16 @@ fn update_picker<'a>(u: &'a Updates) -> Element<'a, Message> {
     .align_y(Alignment::Center);
     let rows = column(u.items.iter().map(|(x, on)| {
         let file = x.filename.clone();
+        let title = elide(x.title.as_str(), 34);
+        let current = elide(x.current.as_str(), 18);
+        let latest = elide(x.latest.as_str(), 18);
         container(
             row![
                 checkbox(*on).on_toggle(move |_| m(Msg::ToggleUpdate(file.clone()))).size(14).style(theme::blue_checkbox),
-                text(x.title.as_str()).size(13).color(theme::TEXT).width(Fill),
-                text(x.current.as_str()).size(12).color(theme::TEXT_MUTED).width(150).wrapping(iced::widget::text::Wrapping::None),
+                text(title).size(13).color(theme::TEXT).width(Fill).wrapping(iced::widget::text::Wrapping::None),
+                text(current).size(12).color(theme::TEXT_MUTED).width(150).wrapping(iced::widget::text::Wrapping::None),
                 text("→").size(12).color(theme::TEXT_MUTED),
-                text(x.latest.as_str()).size(12).color(theme::GREEN).width(150).wrapping(iced::widget::text::Wrapping::None),
+                text(latest).size(12).color(theme::GREEN).width(150).wrapping(iced::widget::text::Wrapping::None),
             ]
             .spacing(12)
             .align_y(Alignment::Center),
@@ -427,6 +441,7 @@ fn update_picker<'a>(u: &'a Updates) -> Element<'a, Message> {
         .padding([9, 14])
         .width(Fill)
         .style(row_style)
+        .clip(true)
         .into()
     }))
     .spacing(6);

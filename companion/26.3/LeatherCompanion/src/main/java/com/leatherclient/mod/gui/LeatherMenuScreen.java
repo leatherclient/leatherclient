@@ -3,7 +3,6 @@ package com.leatherclient.mod.gui;
 import com.leatherclient.mod.hud.HudManager;
 import com.leatherclient.mod.hud.HudModule;
 import com.leatherclient.mod.hud.modules.CrosshairModule;
-import com.leatherclient.mod.hud.modules.LoadoutModule;
 import com.leatherclient.mod.hud.modules.ZoomModule;
 import com.leatherclient.mod.config.LeatherConfig;
 import com.leatherclient.mod.util.RoundedUtil;
@@ -23,13 +22,13 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
     // Sidebar nav tabs (replaces the old top-tab Mods/Socials pair - matches the new mockups).
     // Position changer isn't a tab id; clicking it just flips isEditingHud like before.
     private static final int TAB_MODS = 0;
-    private static final int TAB_SOCIAL = 1;
+    public static final int TAB_SOCIAL = 1;
     private static final int TAB_SCREENSHOTS = 2;
-    private static final int TAB_PROFILE = 3;
+    public static final int TAB_PROFILE = 3;
     private static final int TAB_PARTIES = 4;
     private static final int TAB_PRIVACY = 5;
     private static final int TAB_DCP = 7;      // DogeGage Chat (beta placeholder)
-    private static final int TAB_SETTINGS = 6; // opened by the profile-card / Social gear, not a nav item
+    public static final int TAB_SETTINGS = 6; // opened by the profile-card / Social gear, not a nav item
     public static final int TAB_BROWSE = 8;    // Leather Browse (Modrinth); also opened directly by its keybind
 
     private static final int SIDEBAR_W = 150;
@@ -56,7 +55,6 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
     private final java.util.Map<HudModule, int[]> editorBoxes = new java.util.HashMap<>();
     private HudModule customizingModule = null;
     private boolean listeningForKeybind = false;
-    private boolean listeningForLoadKey = false;
 
     private boolean isEditingHud = false;
     private boolean isEditingBadge = false;
@@ -283,10 +281,7 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
         // The Leather UI is drawn with NanoVG, which needs the OpenGL backend; 26.4 defaults to
         // Vulkan. Say so instead of showing an empty window (and never touch GL there).
         if (com.leatherclient.mod.util.NanoOverlay.vulkanMode()) {
-            String notice = "EVIL LEATHER MODE ACTIVATED: Swap back to opengl to disable";
-            int noticeWidth = minecraft.font.width(notice);
-            com.leatherclient.mod.util.TextUtil.drawTextWithShadow(context, minecraft.font, notice,
-                (context.guiWidth() - noticeWidth) / 2, context.guiHeight() / 2, 0xFFFF4444);
+            com.leatherclient.mod.util.NanoOverlay.drawVulkanComplaint(context, Math.max(24, context.guiHeight() / 2 - 36));
             return;
         }
 
@@ -512,7 +507,7 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
     }
 
     private static final Object MINUS_KEY = new Object(), PLUS_KEY = new Object(), BACK_KEY = new Object(),
-            KEYBIND_KEY = new Object(), LOADKEY_KEY = new Object(), ZOOMMODE_KEY = new Object(), GEAR_KEY = new Object(),
+            KEYBIND_KEY = new Object(), ZOOMMODE_KEY = new Object(), GEAR_KEY = new Object(),
             INVITE_KEY = new Object(), LEAVE_KEY = new Object(), DCP_ACK_KEY = new Object(), DCP_BTN_KEY = new Object(),
             EXIT_EDIT_KEY = new Object();
 
@@ -650,6 +645,13 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
             listTop = cardY + 82;
         }
         int listH = y + h - listTop;
+        com.leatherclient.mod.network.LeatherNetworkClient net = com.leatherclient.mod.network.LeatherNetworkClient.getInstance();
+        String cosmeticError = net != null ? net.getCosmeticError() : null;
+        if (cosmeticError != null && !cosmeticError.isEmpty()) {
+            UiRender.text(UiRender.fit("Error: " + cosmeticError, w, 9f), x, listTop, MenuTheme.DANGER, 9f);
+            listTop += 13;
+            listH -= 13;
+        }
         if (listH < 40) return;
         profileScroll.tick();
         UiRender.scissor(x, listTop, w, listH);
@@ -678,24 +680,28 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
         if (data == null) { UiRender.text("Loading…", x, rowY, MenuTheme.MUTED, 8f); return rowY + 14; }
         java.util.List<com.leatherclient.mod.network.LeatherNetworkClient.CapeOption> papers =
             data.capes != null ? data.capes : java.util.List.of();
-        int rowH = 30;
+        int rowH = 40;
         for (int i = 0; i <= papers.size(); i++) {
             String id = i == 0 ? "" : papers.get(i - 1).id;
             String name = i == 0 ? "None" : papers.get(i - 1).name;
             boolean equipped = i == 0 ? data.equipped == null : (id != null && id.equals(data.equipped));
             boolean hover = mouseX >= x && mouseX <= x + w && mouseY >= rowY && mouseY <= rowY + rowH - 2;
-            UiRender.roundedRect(x, rowY, w, rowH - 2, 5, hover ? MenuTheme.CARD_HOVER : MenuTheme.CARD);
+            UiRender.roundedRect(x, rowY, w, rowH - 2, 5, hover ? MenuTheme.CARD_HOVER : equipped ? MenuTheme.mix(MenuTheme.CARD, MenuTheme.ACCENT, 0.08f) : MenuTheme.CARD);
             if (equipped) UiRender.roundedRect(x, rowY, 2, rowH - 2, 1, MenuTheme.ACCENT);
             int tx = x + 6;
             if (!id.isEmpty()) {
                 int img = UiRender.remoteImage("bp:" + id,
                     com.leatherclient.mod.api.LeatherApi.assetBase() + "/assets/back-papers/" + id + ".png");
-                if (img >= 0) { UiRender.image(img, tx, rowY + 4, 12, 19, 2); }
-                else UiRender.roundedRect(tx, rowY + 4, 12, 19, 2, MenuTheme.CONTROL);
-                tx += 18;
+                int iw = 20, ih = 32;
+                if (img >= 0) { UiRender.image(img, tx, rowY + 4, iw, ih, 3); }
+                else UiRender.roundedRect(tx, rowY + 4, iw, ih, 3, MenuTheme.INPUT);
+                tx += iw + 6;
+            } else {
+                com.leatherclient.mod.util.UiIcons.close(tx + 10, rowY + 20, 14f, MenuTheme.MUTED);
+                tx += 26;
             }
-            UiRender.text(UiRender.fit(name, w - (tx - x) - 60, 8.5f), tx, rowY + 6, equipped ? MenuTheme.TEXT : MenuTheme.TEXT_SOFT, 8.5f);
-            if (equipped) UiRender.text("Equipped", x + w - 52, rowY + 6, MenuTheme.ACCENT, 7.5f);
+            UiRender.text(UiRender.fit(name, x + w - tx - 58, 9f), tx, rowY + 12, equipped ? MenuTheme.TEXT : MenuTheme.TEXT_SOFT, 9f);
+            if (equipped) UiRender.text("Equipped", x + w - 52, rowY + 12, MenuTheme.ACCENT, 7.5f);
             profileCapeHits.add(new int[]{x, rowY, w, rowH - 2});
             profileCapeIds.add(id);
             rowY += rowH;
@@ -718,18 +724,23 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
         java.util.List<String> owned = net.getOwnedBadges();
         com.leatherclient.mod.network.LeatherNetworkClient.ProfileData p = profile();
         String equippedId = p != null && p.badgeType != null ? p.badgeType : "default";
-        int rowH = 26;
+        int rowH = 34;
         for (com.leatherclient.mod.network.LeatherNetworkClient.BadgeInfo badge : catalog) {
             boolean equipped = badge.id != null && badge.id.equals(equippedId);
             boolean isOwned = "default".equals(badge.id) || (owned != null && owned.contains(badge.id));
             boolean hover = isOwned && mouseX >= x && mouseX <= x + w && mouseY >= rowY && mouseY <= rowY + rowH - 2;
-            UiRender.roundedRect(x, rowY, w, rowH - 2, 5, hover ? MenuTheme.CARD_HOVER : MenuTheme.CARD);
+            UiRender.roundedRect(x, rowY, w, rowH - 2, 5, hover ? MenuTheme.CARD_HOVER : equipped ? MenuTheme.mix(MenuTheme.CARD, MenuTheme.ACCENT, 0.08f) : MenuTheme.CARD);
             if (equipped) UiRender.roundedRect(x, rowY, 2, rowH - 2, 1, MenuTheme.ACCENT);
-            UiRender.roundedRect(x + 6, rowY + 7, 10, 10, 3, parseHex(badge.color, MenuTheme.TEXT));
-            UiRender.text(UiRender.fit(badge.name != null ? badge.name : badge.id, w - 90, 8.5f), x + 22, rowY + 5,
-                isOwned ? MenuTheme.TEXT : MenuTheme.MUTED, 8.5f);
+            // Real badge icon: fill mask tinted with the badge colour + outline, at a size you can read.
+            if (badge.color != null) {
+                UiRender.roundedRect(x + 4, rowY + 3, 28, 28, 14,
+                    com.leatherclient.mod.util.BadgeIcon.tint(badge.color, equipped || hover ? 0.22f : 0.12f));
+            }
+            drawBadgeIcon(badge, x + 5, rowY + 4, 26, isOwned ? 1f : 0.4f);
+            UiRender.text(UiRender.fit(badge.name != null ? badge.name : badge.id, w - 112, 9f), x + 36, rowY + 9,
+                isOwned ? MenuTheme.TEXT : MenuTheme.MUTED, 9f);
             String state = equipped ? "Equipped" : isOwned ? "Click to wear" : "Locked";
-            UiRender.text(state, x + w - 56, rowY + 5, equipped ? MenuTheme.ACCENT : isOwned ? MenuTheme.TEXT2 : MenuTheme.MUTED, 7f);
+            UiRender.text(state, x + w - 62, rowY + 9, equipped ? MenuTheme.ACCENT : isOwned ? MenuTheme.TEXT2 : MenuTheme.MUTED, 7f);
             if (isOwned && !equipped) {
                 profileBadgeHits.add(new int[]{x, rowY, w, rowH - 2});
                 profileBadgeIds.add(badge.id);
@@ -737,6 +748,23 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
             rowY += rowH;
         }
         return rowY;
+    }
+
+    // Composites the server's badge masks (tinted with the badge colour) through BadgeIcon and draws the result.
+    private void drawBadgeIcon(com.leatherclient.mod.network.LeatherNetworkClient.BadgeInfo badge, int x, int y, int size, float alpha) {
+        if (badge == null || badge.id == null) return;
+        String base = com.leatherclient.mod.api.LeatherApi.assetBase();
+        String fill = badge.fillUrl != null && !badge.fillUrl.isEmpty() ? badge.fillUrl : "/assets/badges/fill.png";
+        String outline = badge.outlineUrl != null && !badge.outlineUrl.isEmpty() ? badge.outlineUrl : "/assets/badges/outline.png";
+        String color = badge.color != null ? badge.color : "#FFFFFF";
+        int img = UiRender.asyncImage("leatherbadge:" + badge.id + ":" + color,
+            () -> com.leatherclient.mod.util.BadgeIcon.compose(base + fill, base + outline, color));
+        if (img >= 0) {
+            UiRender.image(img, x, y, size, size, 0, alpha);
+        } else {
+            UiRender.roundedRect(x + 3, y + 3, size - 6, size - 6, (size - 6) / 2f,
+                com.leatherclient.mod.util.BadgeIcon.tint(color, 0.45f * alpha));
+        }
     }
 
     private static int parseHex(String hex, int fallback) {
@@ -1100,8 +1128,7 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
         UiRender.text(UiRender.fit(customizingModule.getName() + " Settings", backX - 10 - startX), startX, startY, MenuTheme.ACCENT);
 
         // Keybind Setting
-        boolean loadoutModule = customizingModule instanceof LoadoutModule;
-        UiRender.text(UiRender.fit(loadoutModule ? "Save key:" : "Keybind:", 66), startX, startY + 30, MenuTheme.TEXT);
+        UiRender.text(UiRender.fit("Keybind:", 66), startX, startY + 30, MenuTheme.TEXT);
         String keyName = customizingModule.getKeybind() > 0 ? keyName(customizingModule.getKeybind()) : "NONE";
         if (keyName == null && customizingModule.getKeybind() > 0) keyName = "KEY_" + customizingModule.getKeybind();
         if (listeningForKeybind) keyName = "PRESS KEY...";
@@ -1113,19 +1140,6 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
         UiRender.textCentered(UiRender.fit(keyName, 100, 8.5f), keyBtnX + 55, keyBtnY + 11, MenuTheme.TEXT, 8.5f);
         int bottom = keyBtnY + 22;
 
-        if (loadoutModule) {
-            int loadKey = LeatherConfig.getLoadoutLoadKey();
-            String loadName = loadKey > 0 ? keyName(loadKey) : "NONE";
-            if (loadName == null && loadKey > 0) loadName = "KEY_" + loadKey;
-            if (listeningForLoadKey) loadName = "PRESS KEY...";
-            int loadBtnY = keyBtnY + 30;
-            boolean hoverLoad = mouseX >= keyBtnX && mouseX <= keyBtnX + 110 && mouseY >= loadBtnY && mouseY <= loadBtnY + 22;
-            UiRender.text(UiRender.fit("Load key:", 66), startX, loadBtnY + 5, MenuTheme.TEXT);
-            UiRender.roundedRect(keyBtnX, loadBtnY, 110, 22, 5, fx.color(LOADKEY_KEY, hoverLoad, MenuTheme.CONTROL, MenuTheme.CONTROL_HOVER));
-            UiRender.textCentered(UiRender.fit(loadName, 100, 8.5f), keyBtnX + 55, loadBtnY + 11, MenuTheme.TEXT, 8.5f);
-            UiRender.text(UiRender.fit("Only works while this module is on. Right-click a key to clear it.", panelX + panelW - 24 - startX, 7.5f), startX, loadBtnY + 34, MenuTheme.TEXT2, 7.5f);
-            bottom = Math.max(bottom, loadBtnY + 46);
-        }
 
         // Zoom Module Specific Settings (Hold to Zoom option!)
         if (customizingModule instanceof ZoomModule) {
@@ -1377,7 +1391,6 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
             if (in(mouseX, mouseY, backX, startY - 4, 60, 20)) {
                 customizingModule = null;
                 listeningForKeybind = false;
-                listeningForLoadKey = false;
                 return;
             }
 
@@ -1390,16 +1403,9 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
                     customizingModule.setKeybind(-1);
                     listeningForKeybind = false;
                 }
-                listeningForLoadKey = false;
                 return;
             }
 
-            if (customizingModule instanceof LoadoutModule && mouseX >= keyBtnX && mouseX <= keyBtnX + 110 && mouseY >= keyBtnY + 30 && mouseY <= keyBtnY + 52) {
-                listeningForKeybind = false;
-                listeningForLoadKey = button == 0;
-                if (button == 1) LeatherConfig.setLoadoutLoadKey(-1);
-                return;
-            }
 
             // Zoom Module Mode Toggle
             if (customizingModule instanceof ZoomModule) {
@@ -1554,11 +1560,6 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
                 return true;
             }
             return badgeEditor.key(keyCode, modifiers);
-        }
-        if (listeningForLoadKey) {
-            LeatherConfig.setLoadoutLoadKey(keyCode == InputConstants.KEY_ESCAPE ? -1 : keyCode);
-            listeningForLoadKey = false;
-            return true;
         }
         if (listeningForKeybind && customizingModule != null) {
             if (keyCode == InputConstants.KEY_ESCAPE) {
