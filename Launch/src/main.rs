@@ -365,6 +365,9 @@ impl Launcher {
             Message::TabSelected(tab) => {
                 self.managers.remove(&self.main_id);
                 self.tab = tab;
+                self.dropdown_open = false;
+                self.net.avatar_menu = false;
+                self.net.shop.filter_open = false;
                 if (tab == Tab::News || (tab == Tab::Play && self.prefs.show_home_news)) && matches!(self.news, news::Status::Idle) {
                     return self.refresh_news();
                 }
@@ -630,6 +633,9 @@ impl Launcher {
                 }
             }
             Message::DismissSecurityNotice => {
+                if self.security_installing {
+                    return Task::none();
+                }
                 if let Some(notice) = &self.security_notice {
                     self.dismissed_security_key = Some(format!(
                         "{}|{}",
@@ -1457,9 +1463,14 @@ impl Launcher {
         let state = self.state.clone();
         let Some(ni) = self.new_instance.as_mut() else { return Task::none() };
         match msg {
-            Close => self.new_instance = None,
+            Close => {
+                if ni.busy_message.is_none() && !ni.import_busy {
+                    self.new_instance = None;
+                }
+            }
             Tab(t) => {
                 ni.tab = t;
+                ni.leather_dropdown = false;
                 match t {
                     T::Custom => {
                         ni.selected_version.clear();
@@ -1510,9 +1521,10 @@ impl Launcher {
             }
             Create => {
                 let version = ni.selected_version.clone();
-                if version.is_empty() {
+                if version.is_empty() || ni.busy_message.is_some() {
                     return Task::none();
                 }
+                ni.busy_message = Some("Creating instance...".into());
                 // "Install Automatically" on the Custom tab means: make this a Leather instance.
                 let wants_leather = ni.tab == T::Custom && ni.include_companion && leather_core::is_companion_mod_available(&version, &ni.loader);
                 let loader = if ni.tab == T::Leather || wants_leather { "leather".to_string() } else { ni.loader.clone() };
@@ -1522,16 +1534,19 @@ impl Launcher {
                     |r| Message::NewInstance(Created(r)),
                 );
             }
-            Created(r) => match r {
-                Ok(inst) => {
-                    self.logs.push(format!("Created instance: {}", inst.name));
-                    self.new_instance = None;
-                    self.instances = leather_core::load_instances(&self.launcher_dir).instances;
-                    self.background = theme::background_for(&inst.id);
-                    self.selected = Some(inst.id);
+            Created(r) => {
+                ni.busy_message = None;
+                match r {
+                    Ok(inst) => {
+                        self.logs.push(format!("Created instance: {}", inst.name));
+                        self.new_instance = None;
+                        self.instances = leather_core::load_instances(&self.launcher_dir).instances;
+                        self.background = theme::background_for(&inst.id);
+                        self.selected = Some(inst.id);
+                    }
+                    Err(e) => self.logs.push(format!("Failed to create instance: {e}")),
                 }
-                Err(e) => self.logs.push(format!("Failed to create instance: {e}")),
-            },
+            }
             PackQuery(q) => {
                 ni.pack_query = q;
                 return self.search_packs(300);
@@ -1891,6 +1906,7 @@ impl Launcher {
             Transferred(Err(e)) => self.logs.push(e),
             Tab(t) => {
                 self.net.tab = t;
+                self.net.shop.filter_open = false;
                 self.net.extra.composing = false;
                 self.net.extra.selected = None;
                 self.net.extra.support_error.clear();
