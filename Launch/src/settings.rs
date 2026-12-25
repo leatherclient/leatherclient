@@ -913,7 +913,7 @@ fn accounts_panel<'a>(v: &View<'a>) -> Element<'a, Message> {
         Some(a) if a.account_type == "msa" || a.account_type == "microsoft" => true,
         Some(a) => {
             v.network_signed_in
-                && v.linked.is_some_and(|(name, ty)| {
+                && v.linked.map_or(false, |(name, ty)| {
                     name.eq_ignore_ascii_case(&a.username) && (ty == "cracked" || ty == "offline")
                 })
         }
@@ -1065,7 +1065,7 @@ pub fn prompt_modal<'a>(p: &'a Prompt) -> Element<'a, Message> {
             row![
                 button(text("Cancel").size(14)).padding([8, 20]).style(theme::outline_button).on_press(Message::PromptCancel),
                 {
-                    let ok = p.must_match.is_none_or(|m| p.text.trim() == m);
+                    let ok = p.must_match.map_or(true, |m| p.text.trim() == m);
                     let b = button(text(p.confirm_label).size(14).font(theme::BOLD)).padding([8, 20]).style(theme::lx_button(true));
                     if ok { b.on_press(Message::PromptConfirm) } else { b }
                 },

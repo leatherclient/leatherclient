@@ -174,7 +174,7 @@ pub fn read_all(mods_dir: &Path, filenames: &[String]) -> Vec<(String, ModMeta)>
         return filenames.iter().map(|f| (f.clone(), read_cached(&mods_dir.join(f)))).collect();
     }
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8).min(filenames.len());
-    let chunk_size = filenames.len().div_ceil(threads);
+    let chunk_size = (filenames.len() + threads - 1) / threads;
     std::thread::scope(|s| {
         let handles: Vec<_> = filenames
             .chunks(chunk_size)

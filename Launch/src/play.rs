@@ -101,7 +101,7 @@ pub fn view<'a>(v: View<'a>) -> Element<'a, Message> {
         // `.version-dropdown`: opens ABOVE the launch row, min 260 wide, max 320 tall, scrolls.
         let mut items = column![].spacing(2);
         for inst in v.instances {
-            let selected = v.selected.is_some_and(|s| s.id == inst.id);
+            let selected = v.selected.map_or(false, |s| s.id == inst.id);
             let mut line = row![text(inst.name.clone()).size(14)].width(Fill);
             if selected {
                 line = line.push(iced::widget::space::horizontal()).push(text("✓").size(14));

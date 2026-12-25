@@ -92,7 +92,7 @@ fn write_token_file(path: &Path, handle: &str, secret_json: &[u8]) -> Result<(),
         .filter(|line| !line.trim().is_empty())
         .filter(|line| {
             line.split_once('=')
-                .is_none_or(|(name, _)| name.trim() != key)
+                .map_or(true, |(name, _)| name.trim() != key)
         })
         .collect();
     lines.push(format!("{key}={value}"));
@@ -112,7 +112,7 @@ fn remove_token_file(path: &Path, handle: &str) {
         .filter(|line| !line.trim().is_empty())
         .filter(|line| {
             line.split_once('=')
-                .is_none_or(|(name, _)| name.trim() != key)
+                .map_or(true, |(name, _)| name.trim() != key)
         })
         .collect();
     let _ = write_lines(path, &lines);

@@ -111,9 +111,29 @@ fn card<'a>(item: &'a NewsItem) -> Element<'a, Message> {
     .into()
 }
 
+fn strip_links(src: &str) -> String {
+    let mut out = String::new();
+    let mut rest = src;
+    while let Some(start) = rest.find('[') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        if let Some(mid) = after.find("](") {
+            if let Some(end) = after[mid + 2..].find(')') {
+                out.push_str(&after[..mid]);
+                rest = &after[mid + 2 + end + 1..];
+                continue;
+            }
+        }
+        out.push('[');
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
 // shortcut: home cards show a plain-text excerpt instead of the full markdown body; render full markdown or send users to the News tab if richer previews are needed.
 fn excerpt(src: &str, max: usize) -> String {
-    let plain = src.replace("**", "").replace(['*', '#'], "");
+    let plain = strip_links(src).replace("**", "").replace(['*', '#'], "");
     let joined = plain.split_whitespace().filter(|w| *w != "-").collect::<Vec<_>>().join(" ");
     let mut out: String = joined.chars().take(max).collect();
     if joined.chars().count() > max {
@@ -143,10 +163,9 @@ fn recent_card<'a>(item: &'a NewsItem) -> Element<'a, Message> {
 pub fn recent<'a>(status: &'a Status) -> Element<'a, Message> {
     match status {
         Status::Failed(e) => text(e.as_str()).size(12).color(theme::TEXT_MUTED).into(),
-        Status::Loaded(items) if !items.is_empty() => {
-            column(items.iter().take(2).map(recent_card)).spacing(10).into()
-        }
-        _ => text("Loading news...").size(12).color(theme::TEXT_MUTED).into(),
+        Status::Loaded(items) if items.is_empty() => text("No news yet.").size(12).color(theme::TEXT_MUTED).into(),
+        Status::Loaded(items) => column(items.iter().take(2).map(recent_card)).spacing(10).into(),
+        Status::Idle | Status::Loading => text("Loading news...").size(12).color(theme::TEXT_MUTED).into(),
     }
 }
 
@@ -171,7 +190,8 @@ pub fn view<'a>(status: &'a Status) -> Element<'a, Message> {
 
     let content: Element<'a, Message> = match status {
         Status::Failed(e) => text(e.as_str()).color(theme::TEXT_MUTED).into(),
-        Status::Loaded(items) if !items.is_empty() => {
+        Status::Loaded(items) if items.is_empty() => text("No news yet.").color(theme::TEXT_MUTED).into(),
+        Status::Loaded(items) => {
             let cards = column(items.iter().map(card)).spacing(12);
             crate::smooth_scroll::smooth(
                 scrollable(container(cards).padding(iced::Padding { right: 14.0, ..Default::default() }))
@@ -180,7 +200,7 @@ pub fn view<'a>(status: &'a Status) -> Element<'a, Message> {
                     .height(Fill),
             )
         }
-        _ => text("Loading news...").color(theme::TEXT_MUTED).into(),
+        Status::Idle | Status::Loading => text("Loading news...").color(theme::TEXT_MUTED).into(),
     };
 
     container(column![head, space::vertical().height(28), content].height(Fill))
@@ -198,5 +218,7 @@ mod tests {
     fn excerpt_strips_markdown_and_truncates() {
         assert_eq!(excerpt("**Hi** - there", 50), "Hi there");
         assert_eq!(excerpt("abcdef", 4), "abcd…");
+        assert_eq!(excerpt("Read [notes](https://example.com/long/path) now", 50), "Read notes now");
+        assert_eq!(excerpt("Read [notes](https://example.com/long/path)", 10), "Read notes");
     }
 }

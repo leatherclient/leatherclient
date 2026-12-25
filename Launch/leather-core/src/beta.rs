@@ -64,7 +64,7 @@ pub fn package_logs(ctx: &LogContext<'_>) -> Result<PackagedLogs, String> {
     let mut zip = zip::ZipWriter::new(file);
 
     let mut files = 0usize;
-    let add = |zip: &mut zip::ZipWriter<std::fs::File>, name: &str, path: &Path| -> usize {
+    let mut add = |zip: &mut zip::ZipWriter<std::fs::File>, name: &str, path: &Path| -> usize {
         match read_capped(path) {
             Some(data) if !data.is_empty() => {
                 let wrote = zip
@@ -184,7 +184,7 @@ fn recent_files(dir: &Path, prefix: &str, limit: usize) -> Vec<PathBuf> {
             Some((modified, path))
         })
         .collect();
-    files.sort_by_key(|a| std::cmp::Reverse(a.0));
+    files.sort_by(|a, b| b.0.cmp(&a.0));
     files.into_iter().take(limit).map(|(_, path)| path).collect()
 }
 
@@ -283,7 +283,7 @@ pub fn install_bundle(bundle: &Path, mods_dir: &Path) -> Result<Vec<String>, Str
 }
 
 fn read_jar(path: &Path) -> Result<Vec<u8>, String> {
-    if path.extension().is_none_or(|ext| !ext.eq_ignore_ascii_case("jar")) {
+    if path.extension().map_or(true, |ext| !ext.eq_ignore_ascii_case("jar")) {
         return Err(format!("{} is not a .jar file", path.display()));
     }
     let meta = std::fs::metadata(path)

@@ -143,7 +143,7 @@ fn instance_checks<'a>(
         return text("No Leather Client instances yet.").size(13).color(theme::TEXT_MUTED).into();
     }
     column(leather.iter().map(|inst| {
-        let inst: &'a Instance = inst;
+        let inst: &'a Instance = *inst;
         let mut c = checkbox(checked(inst)).size(16).style(theme::white_checkbox);
         if enabled {
             c = c.on_toggle({

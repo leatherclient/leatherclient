@@ -768,7 +768,7 @@ impl Launcher {
                 if let Some(p) = self.prompt.take() {
                     let name = p.text.trim().to_string();
                     if p.action == settings::PromptAction::DeleteNetworkAccount {
-                        if p.must_match.is_some_and(|m| name != m) {
+                        if p.must_match.map_or(false, |m| name != m) {
                             return Task::none();
                         }
                         return self.net_delete_account();
@@ -862,7 +862,7 @@ impl Launcher {
                 }
                 return Task::perform(
                     async move { leather_core::delete_instance(State(&state), id).await },
-                    Message::InstanceDeleted,
+                    |r| Message::InstanceDeleted(r),
                 );
             }
             Message::InstanceDeleted(r) => {
@@ -874,6 +874,10 @@ impl Launcher {
             // Instance Manager window: comes with the multi-window port.
             Message::ManageInstance(id) => return self.open_manager(id, false),
             Message::OpenAccounts => {
+                if self.skin.busy {
+                    return Task::none();
+                }
+                self.skin.open = false;
                 self.managers.remove(&self.main_id);
                 self.tab = Tab::Settings;
                 self.settings_tab = settings::SubTab::Accounts;
@@ -1750,7 +1754,7 @@ impl Launcher {
     }
 
     fn net_refresh_inventory(&mut self) -> Task<Message> {
-        let accepted = self.net.terms.as_ref().is_some_and(|t| t.accepted);
+        let accepted = self.net.terms.as_ref().map_or(false, |t| t.accepted);
         match (&self.net.linked, accepted) {
             (Some((name, ty)), true) => {
                 let (n, t) = (name.clone(), ty.clone());
@@ -2762,7 +2766,7 @@ impl Launcher {
     fn net_load_extras(&mut self) -> Task<Message> {
         use network_more::Msg::*;
         let Some((token, name, ty)) = self.net_identity() else { return Task::none() };
-        if !self.net.terms.as_ref().is_some_and(|t| t.accepted) {
+        if !self.net.terms.as_ref().map_or(false, |t| t.accepted) {
             return Task::none();
         }
         let body = serde_json::json!({ "discordToken": token, "mcName": name, "accountType": ty });
@@ -3391,7 +3395,11 @@ impl Launcher {
             ),
             None => Task::none(),
         };
-        let news_task = if launcher.tab == Tab::News || (launcher.tab == Tab::Play && launcher.prefs.show_home_news) { Task::perform(news::fetch(), Message::NewsLoaded) } else { Task::none() };
+        let news_task = if launcher.tab == Tab::News || (launcher.tab == Tab::Play && launcher.prefs.show_home_news) {
+            launcher.refresh_news()
+        } else {
+            Task::none()
+        };
         let shot = if std::env::var_os("LEATHER_SHOT").is_some() {
             Task::perform(tokio::time::sleep(std::time::Duration::from_secs(4)), |_| Message::TakeShot)
         } else {
@@ -3778,6 +3786,7 @@ impl Launcher {
             badge,
             logo: &self.logo,
             can_change_skin,
+            can_open_accounts: !self.skin.busy,
         });
         // Settings brings its own vertical sub-nav, so the main sidebar steps aside.
         let content: Element<'_, Message> = if self.tab == Tab::Settings || manager_open || self.skin.open {

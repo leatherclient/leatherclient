@@ -4,6 +4,7 @@ use crate::play::LaunchState;
 use iced::font::Weight;
 use iced::{border, Background, Border, Color, Font, Theme};
 
+pub const BG: Color = Color::from_rgb(0.0, 0.0, 0.0);
 pub const TEXT: Color = Color::WHITE;
 pub const TEXT_MUTED: Color = Color::from_rgb(0.545, 0.545, 0.545); // #8b8b8b
 pub const BRAND: Color = Color::from_rgb(0.851, 0.604, 0.306); // #d99a4e
@@ -347,7 +348,7 @@ pub fn background_for(instance_id: &str) -> Option<iced::widget::image::Handle> 
         .ok()?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "png"))
+        .filter(|p| p.extension().map_or(false, |x| x == "png"))
         .collect();
     files.sort();
     if files.is_empty() {
@@ -806,6 +807,14 @@ pub fn progress_card(_: &Theme) -> container::Style {
         border: Border { color: white(0.1), width: 1.0, radius: rad(12.0) },
         shadow: iced::Shadow { color: Color { a: 0.4, ..Color::BLACK }, offset: iced::Vector::new(0.0, 8.0), blur_radius: 32.0 },
         ..Default::default()
+    }
+}
+
+pub fn progress(_: &Theme) -> iced::widget::progress_bar::Style {
+    iced::widget::progress_bar::Style {
+        background: Background::Color(white(0.1)),
+        bar: Background::Gradient(iced::gradient::Linear::new(std::f32::consts::FRAC_PI_2).add_stop(0.0, Color::from_rgb(0.655, 0.545, 0.980)).add_stop(1.0, Color::from_rgb(0.506, 0.549, 0.973)).into()),
+        border: rounded(3.0),
     }
 }
 

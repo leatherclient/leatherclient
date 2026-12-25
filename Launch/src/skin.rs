@@ -4,9 +4,11 @@ use crate::{icons, theme, Message};
 use iced::widget::{button, column, container, image, mouse_area, row, scrollable, space, text, text_input};
 use iced::{Alignment, Color, Element, Fill, Length, Task};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -36,7 +38,14 @@ impl Model {
 struct SkinIndex {
     skins: Vec<SkinEntry>,
     #[serde(default)]
-    worn_id: Option<String>,
+    worn: BTreeMap<String, WornSkin>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct WornSkin {
+    id: String,
+    #[serde(default)]
+    model: Model,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -69,6 +78,25 @@ struct SavedSkin {
     preview: image::Handle,
 }
 
+#[derive(Clone)]
+struct SkinSave {
+    id: String,
+    png: Vec<u8>,
+    name: String,
+    model: Model,
+    favorite: bool,
+    worn_account: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AppliedSkin {
+    account_id: String,
+    account_name: String,
+    account_type: String,
+    id: String,
+    model: Model,
+}
+
 #[derive(Default)]
 pub struct State {
     account: Option<leather_core::Account>,
@@ -93,7 +121,8 @@ pub struct State {
     renaming: bool,
     rename_value: String,
     confirm_delete: bool,
-    worn_id: Option<String>,
+    worn: Option<WornSkin>,
+    pending_save: Option<SkinSave>,
     pub open: bool,
     pub busy: bool,
     pub error: String,
@@ -127,7 +156,8 @@ pub enum Msg {
     AnimTick,
     Rendered(u64, image::Handle),
     Okay,
-    Uploaded(Result<(String, String), String>),
+    Uploaded(Result<AppliedSkin, String>),
+    RetrySave,
     Cancel,
 }
 
@@ -145,6 +175,14 @@ fn valid_skin_id(id: &str) -> bool {
     id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+fn account_key(account: &leather_core::Account) -> String {
+    if account.id.is_empty() {
+        format!("{}:{}", account.account_type, account.uuid)
+    } else {
+        account.id.clone()
+    }
+}
+
 fn decode_skin(png: &[u8]) -> Result<Vec<u8>, String> {
     let img = ::image::load_from_memory(png).map_err(|e| format!("Could not read image: {e}"))?.to_rgba8();
     if img.dimensions() != (64, 64) {
@@ -154,9 +192,70 @@ fn decode_skin(png: &[u8]) -> Result<Vec<u8>, String> {
     Ok(img.into_raw())
 }
 
+fn recovered_name(id: &str) -> String {
+    format!("Recovered {}", &id[..8])
+}
+
+fn surviving_png_entries(dir: &Path) -> Vec<SkinEntry> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut recovered: Vec<SkinEntry> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("png")) {
+            continue;
+        }
+        let Some(id) = path.file_stem().and_then(|s| s.to_str()) else { continue };
+        if !valid_skin_id(id) || recovered.iter().any(|e| e.id == id) {
+            continue;
+        }
+        let Ok(png) = std::fs::read(&path) else { continue };
+        if decode_skin(&png).is_err() {
+            continue;
+        }
+        recovered.push(SkinEntry {
+            id: id.to_string(),
+            name: recovered_name(id),
+            model: Model::Classic,
+            favorite: false,
+        });
+    }
+    recovered.sort_by(|a, b| a.id.cmp(&b.id));
+    recovered
+}
+
+fn merge_recovered(index: &mut SkinIndex, dir: &Path) {
+    for entry in surviving_png_entries(dir) {
+        if !index.skins.iter().any(|existing| existing.id == entry.id) {
+            index.skins.push(entry);
+        }
+    }
+}
+
+enum IndexRead {
+    Valid(SkinIndex),
+    Missing,
+    Unreadable(String),
+}
+
+fn read_index(dir: &Path) -> IndexRead {
+    let path = dir.join("index.json");
+    match std::fs::read_to_string(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => IndexRead::Missing,
+        Err(e) => IndexRead::Unreadable(e.to_string()),
+        Ok(text) => match serde_json::from_str::<SkinIndex>(&text) {
+            Ok(index) => IndexRead::Valid(index),
+            Err(e) => IndexRead::Unreadable(e.to_string()),
+        },
+    }
+}
+
 fn load_library(launcher_dir: &Path) -> Vec<SavedSkin> {
     let dir = skins_dir(launcher_dir);
-    let index: SkinIndex = leather_core::load_json(&dir.join("index.json"));
+    let mut index = match read_index(&dir) {
+        IndexRead::Valid(index) => index,
+        IndexRead::Missing | IndexRead::Unreadable(_) => SkinIndex::default(),
+    };
+    merge_recovered(&mut index, &dir);
     let mut skins: Vec<SavedSkin> = index
         .skins
         .into_iter()
@@ -172,28 +271,104 @@ fn load_library(launcher_dir: &Path) -> Vec<SavedSkin> {
     skins
 }
 
-// shortcut: metadata edits rewrite skins/index.json in place with no undo; fine for a single local launcher.
-fn edit_index(launcher_dir: &Path, f: impl FnOnce(&mut SkinIndex)) -> Result<(), String> {
-    let dir = skins_dir(launcher_dir);
-    let mut index: SkinIndex = leather_core::load_json(&dir.join("index.json"));
-    f(&mut index);
-    leather_core::save_json(&dir.join("index.json"), &index, "saved skins")
+fn load_worn(launcher_dir: &Path, account_id: &str) -> Option<WornSkin> {
+    match read_index(&skins_dir(launcher_dir)) {
+        IndexRead::Valid(index) => index.worn.get(account_id).cloned(),
+        IndexRead::Missing | IndexRead::Unreadable(_) => None,
+    }
 }
 
-fn remember_skin(launcher_dir: &Path, png: &[u8], name: &str, model: Model, favorite: bool) -> Result<(), String> {
-    let dir = skins_dir(launcher_dir);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create skins folder: {e}"))?;
-    let id = skin_id(png);
-    std::fs::write(dir.join(format!("{id}.png")), png).map_err(|e| format!("Could not save skin file: {e}"))?;
-    let mut index: SkinIndex = leather_core::load_json(&dir.join("index.json"));
-    if let Some(e) = index.skins.iter_mut().find(|e| e.id == id) {
-        e.name = name.to_string();
-        e.model = model;
-        e.favorite = favorite;
-    } else {
-        index.skins.push(SkinEntry { id, name: name.to_string(), model, favorite });
+fn load_index_for_update(dir: &Path) -> Result<SkinIndex, String> {
+    let mut index = match read_index(dir) {
+        IndexRead::Valid(index) => index,
+        IndexRead::Missing => SkinIndex::default(),
+        IndexRead::Unreadable(reason) => {
+            return Err(format!(
+                "The saved-skin index is unreadable ({reason}); refusing to overwrite it."
+            ));
+        }
+    };
+    merge_recovered(&mut index, dir);
+    Ok(index)
+}
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn atomic_replace(path: &Path, mut write: impl FnMut(&mut std::fs::File) -> std::io::Result<()>) -> std::io::Result<()> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp = parent.join(format!(".{name}.tmp-{}-{seq}", std::process::id()));
+    let result = (|| {
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        write(&mut file)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
-    leather_core::save_json(&dir.join("index.json"), &index, "saved skins")
+    result
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    atomic_replace(path, |file| std::io::Write::write_all(file, bytes))
+}
+
+fn save_index(dir: &Path, index: &SkinIndex) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("Could not create skins folder: {e}"))?;
+    let json = serde_json::to_string_pretty(index).map_err(|e| format!("Could not save saved skins: {e}"))?;
+    write_atomic(&dir.join("index.json"), json.as_bytes()).map_err(|e| format!("Could not save saved skins: {e}"))
+}
+
+fn edit_index(launcher_dir: &Path, f: impl FnOnce(&mut SkinIndex)) -> Result<(), String> {
+    let dir = skins_dir(launcher_dir);
+    let mut index = load_index_for_update(&dir)?;
+    f(&mut index);
+    save_index(&dir, &index)
+}
+
+fn save_skin(launcher_dir: &Path, save: &SkinSave) -> Result<(), String> {
+    if !valid_skin_id(&save.id) {
+        return Err("Invalid skin id.".into());
+    }
+    let dir = skins_dir(launcher_dir);
+    let mut index = load_index_for_update(&dir)?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create skins folder: {e}"))?;
+    write_atomic(&dir.join(format!("{}.png", save.id)), &save.png)
+        .map_err(|e| format!("Could not save skin file: {e}"))?;
+    if let Some(entry) = index.skins.iter_mut().find(|e| e.id == save.id) {
+        entry.name = save.name.clone();
+        entry.model = save.model;
+        entry.favorite = save.favorite;
+    } else {
+        index.skins.push(SkinEntry {
+            id: save.id.clone(),
+            name: save.name.clone(),
+            model: save.model,
+            favorite: save.favorite,
+        });
+    }
+    if let Some(account_id) = &save.worn_account {
+        index.worn.insert(
+            account_id.clone(),
+            WornSkin { id: save.id.clone(), model: save.model },
+        );
+    }
+    save_index(&dir, &index)
+}
+
+fn wearing(worn: Option<&WornSkin>, selected_id: Option<&str>, model: Model) -> bool {
+    matches!((worn, selected_id), (Some(w), Some(id)) if w.id == id && w.model == model)
+}
+
+fn provider_success_notice(account_name: &str, account_type: &str) -> String {
+    if account_type == "msa" || account_type == "microsoft" {
+        format!("Skin updated on Mojang for {account_name}.")
+    } else {
+        format!("Custom skin saved for {account_name}.")
+    }
 }
 
 impl State {
@@ -203,6 +378,11 @@ impl State {
 
     pub fn is_animating(&self) -> bool {
         self.skin.is_some() && (self.dragging || (self.target_yaw - self.yaw).abs() > 0.0005 || (self.target_pitch - self.pitch).abs() > 0.0005)
+    }
+
+    fn pending_for_active(&self) -> Option<&SkinSave> {
+        let key = self.account.as_ref().map(account_key)?;
+        self.pending_save.as_ref().filter(|p| p.worn_account.as_deref() == Some(key.as_str()))
     }
 
     fn pick_dialog() -> Task<Message> {
@@ -300,16 +480,21 @@ impl State {
                     self.notice_ok = false;
                     return Task::none();
                 }
+                let key = account_key(&acc);
                 self.account = Some(acc);
                 self.open = true;
                 self.busy = false;
-                let index: SkinIndex = leather_core::load_json(&skins_dir(launcher_dir).join("index.json"));
                 self.library = load_library(launcher_dir);
-                self.worn_id = index.worn_id.filter(|id| self.library.iter().any(|s| &s.id == id));
+                self.worn = load_worn(launcher_dir, &key);
+                if let Some(p) = self.pending_save.as_ref().filter(|p| p.worn_account.as_deref() == Some(key.as_str())) {
+                    self.worn = Some(WornSkin { id: p.id.clone(), model: p.model });
+                }
                 self.clear_skin();
                 self.model = Model::Classic;
-                if let Some(id) = self.worn_id.clone() {
-                    self.select(&id);
+                if let Some(id) = self.worn.as_ref().map(|w| w.id.clone()) {
+                    if self.library.iter().any(|s| s.id == id) {
+                        self.select(&id);
+                    }
                 }
                 Task::none()
             }
@@ -391,15 +576,22 @@ impl State {
                     return Task::none();
                 }
                 let Some(p) = self.pending.take() else { return Task::none() };
-                if let Err(e) = remember_skin(launcher_dir, &p.png, &name, p.model, p.favorite) {
+                let save = SkinSave {
+                    id: skin_id(&p.png),
+                    png: p.png.clone(),
+                    name,
+                    model: p.model,
+                    favorite: p.favorite,
+                    worn_account: None,
+                };
+                if let Err(e) = save_skin(launcher_dir, &save) {
                     self.pending = Some(p);
                     self.modal_error = e;
                     return Task::none();
                 }
-                let id = skin_id(&p.png);
                 self.library = load_library(launcher_dir);
                 self.clear_skin();
-                if self.select(&id) {
+                if self.select(&save.id) {
                     self.open = true;
                 }
                 self.error.clear();
@@ -504,6 +696,7 @@ impl State {
                 }
                 self.library.sort_by_key(|s| !s.favorite);
                 self.confirm_delete = false;
+                self.error.clear();
                 Task::none()
             }
             Msg::Delete => {
@@ -523,25 +716,30 @@ impl State {
                     self.confirm_delete = false;
                     return Task::none();
                 };
-                if let Err(e) = edit_index(launcher_dir, |index| {
-                    index.skins.retain(|e| e.id != id);
-                    if index.worn_id.as_deref() == Some(id.as_str()) {
-                        index.worn_id = None;
+                let dir = skins_dir(launcher_dir);
+                let mut index = match load_index_for_update(&dir) {
+                    Ok(index) => index,
+                    Err(e) => {
+                        self.error = e;
+                        self.confirm_delete = false;
+                        return Task::none();
                     }
-                }) {
-                    self.error = e;
-                    self.confirm_delete = false;
-                    return Task::none();
+                };
+                index.skins.retain(|e| e.id != id);
+                if let Err(e) = std::fs::remove_file(dir.join(format!("{id}.png"))) {
+                    if e.kind() != std::io::ErrorKind::NotFound {
+                        self.error = format!("Could not delete skin file: {e}");
+                        self.confirm_delete = false;
+                        return Task::none();
+                    }
                 }
-                if valid_skin_id(&id) {
-                    let _ = std::fs::remove_file(skins_dir(launcher_dir).join(format!("{id}.png")));
-                }
+                let save_error = save_index(&dir, &index).err();
                 self.library.retain(|s| s.id != id);
-                if self.worn_id.as_deref() == Some(id.as_str()) {
-                    self.worn_id = None;
-                }
                 self.clear_skin();
-                self.error.clear();
+                match save_error {
+                    Some(e) => self.error = e,
+                    None => self.error.clear(),
+                }
                 self.notice.clear();
                 if let Some(next) = self.library.first().map(|s| s.id.clone()) {
                     self.select(&next);
@@ -605,8 +803,16 @@ impl State {
                 }
                 let Some(acc) = self.account.clone() else { return Task::none() };
                 let Some(png) = self.png.clone() else { return Task::none() };
-                let model = self.model.key().to_string();
+                let uploaded_model = self.model;
+                let model = uploaded_model.key().to_string();
                 let token = discord_token.map(str::to_string);
+                let applied = AppliedSkin {
+                    account_id: account_key(&acc),
+                    account_name: acc.username.clone(),
+                    account_type: acc.account_type.clone(),
+                    id: skin_id(&png),
+                    model: uploaded_model,
+                };
                 self.busy = true;
                 self.error.clear();
                 self.notice.clear();
@@ -621,7 +827,7 @@ impl State {
                             })?;
                             leather_core::upload_leather_skin(&acc.username, &acc.account_type, &discord_token, &model, &png).await?;
                         }
-                        Ok((acc.username, acc.account_type))
+                        Ok(applied)
                     },
                     |r| Message::Skin(Msg::Uploaded(r)),
                 )
@@ -629,40 +835,79 @@ impl State {
             Msg::Uploaded(result) => {
                 self.busy = false;
                 match result {
-                    Ok((name, account_type)) => {
-                        let skin_name = if self.name.is_empty() { name.clone() } else { self.name.clone() };
-                        let favorite = self.library.iter().any(|s| Some(&s.id) == self.selected_id.as_ref() && s.favorite);
-                        let save_result = self
-                            .png
-                            .clone()
-                            .map(|png| remember_skin(launcher_dir, &png, &skin_name, self.model, favorite))
-                            .unwrap_or(Ok(()));
-                        match save_result {
+                    Ok(applied) => {
+                        let provider_notice = provider_success_notice(&applied.account_name, &applied.account_type);
+                        if self.account.as_ref().map(account_key).as_deref() == Some(applied.account_id.as_str()) {
+                            self.worn = Some(WornSkin { id: applied.id.clone(), model: applied.model });
+                        }
+                        let skin_name = if self.name.is_empty() { applied.account_name.clone() } else { self.name.clone() };
+                        let favorite = self.library.iter().find(|s| s.id == applied.id).is_some_and(|s| s.favorite);
+                        let Some(png) = self.png.clone() else {
+                            self.open = true;
+                            self.error = "Skin applied, but the selected image was lost before saving it to your library.".into();
+                            return Task::none();
+                        };
+                        let save = SkinSave {
+                            id: applied.id.clone(),
+                            png,
+                            name: skin_name,
+                            model: applied.model,
+                            favorite,
+                            worn_account: Some(applied.account_id.clone()),
+                        };
+                        match save_skin(launcher_dir, &save) {
                             Ok(()) => {
+                                self.pending_save = None;
                                 self.library = load_library(launcher_dir);
-                                let id = self.png.as_deref().map(skin_id);
+                                if self.account.as_ref().map(account_key).as_deref() == Some(applied.account_id.as_str()) {
+                                    self.worn = load_worn(launcher_dir, &applied.account_id)
+                                        .or(Some(WornSkin { id: applied.id.clone(), model: applied.model }));
+                                }
                                 self.clear_skin();
-                                if let Some(id) = id {
-                                    self.worn_id = Some(id.clone());
-                                    if let Err(e) = edit_index(launcher_dir, |index| index.worn_id = Some(id.clone())) {
-                                        self.error = e;
-                                    }
-                                    self.select(&id);
+                                if self.library.iter().any(|s| s.id == applied.id) {
+                                    self.select(&applied.id);
                                 }
                                 self.open = true;
-                                self.notice = if account_type == "msa" || account_type == "microsoft" {
-                                    format!("Skin updated on Mojang for {name}.")
-                                } else {
-                                    format!("Custom skin saved for {name}.")
-                                };
+                                self.notice = provider_notice;
                                 self.notice_ok = true;
+                                self.error.clear();
                             }
                             Err(e) => {
+                                self.pending_save = Some(save);
+                                self.open = true;
+                                self.notice = provider_notice;
+                                self.notice_ok = true;
                                 self.error = format!("Skin applied, but could not save it to your library: {e}");
                             }
                         }
                     }
                     Err(e) => self.error = e,
+                }
+                Task::none()
+            }
+            Msg::RetrySave => {
+                if self.busy {
+                    return Task::none();
+                }
+                let Some(save) = self.pending_for_active().cloned() else { return Task::none() };
+                match save_skin(launcher_dir, &save) {
+                    Ok(()) => {
+                        self.pending_save = None;
+                        self.library = load_library(launcher_dir);
+                        if let Some(key) = save.worn_account.as_deref() {
+                            if self.account.as_ref().map(account_key).as_deref() == Some(key) {
+                                self.worn = load_worn(launcher_dir, key)
+                                    .or(Some(WornSkin { id: save.id.clone(), model: save.model }));
+                            }
+                        }
+                        self.open = true;
+                        self.error.clear();
+                        if self.notice.is_empty() || !self.notice_ok {
+                            self.notice = "Skin saved to your library.".into();
+                            self.notice_ok = true;
+                        }
+                    }
+                    Err(e) => self.error = format!("Could not save skin to your library: {e}"),
                 }
                 Task::none()
             }
@@ -961,9 +1206,7 @@ pub fn view(s: &State) -> Element<'_, Message> {
 
     let current_name = if s.name.is_empty() { "Nothing selected".to_string() } else { short_name(&s.name) };
     let wearing_current = s.preview.is_some()
-        && s.selected_id.is_some()
-        && s.selected_id == s.worn_id
-        && s.library.iter().any(|i| Some(&i.id) == s.selected_id.as_ref() && i.model == s.model);
+        && wearing(s.worn.as_ref(), s.selected_id.as_deref(), s.model);
 
     let selected_saved = s.selected_id.as_deref().and_then(|id| s.library.iter().find(|i| i.id == id));
     let mut title_row = row![text(current_name).size(16).font(theme::BOLD).color(theme::TEXT).wrapping(iced::widget::text::Wrapping::None)]
@@ -1025,6 +1268,25 @@ pub fn view(s: &State) -> Element<'_, Message> {
     if !s.error.is_empty() {
         panel = panel.push(container(text(s.error.as_str()).size(11).color(theme::RED_SOFT).align_x(Alignment::Center)).center_x(Fill));
     }
+    if let Some(pending) = s.pending_for_active() {
+        panel = panel.push(
+            container(
+                column![
+                    text(format!("{} is applied but not saved locally.", short_name(&pending.name)))
+                        .size(11)
+                        .color(theme::RED_SOFT)
+                        .align_x(Alignment::Center),
+                    button(text("Retry save").size(11).font(theme::MEDIUM))
+                        .padding([6, 12])
+                        .style(theme::lx_button_ghost)
+                        .on_press(Message::Skin(Msg::RetrySave)),
+                ]
+                .spacing(6)
+                .align_x(Alignment::Center),
+            )
+            .center_x(Fill),
+        );
+    }
     let footer: Option<Element<'_, Message>> = if s.busy {
         Some(
             button(text("Applying...").size(14).font(theme::BOLD).color(Color::BLACK).center().width(Fill))
@@ -1082,7 +1344,7 @@ pub fn view(s: &State) -> Element<'_, Message> {
     }];
     for item in &s.library {
         let selected = s.selected_id.as_deref() == Some(item.id.as_str());
-        let worn = s.worn_id.as_deref() == Some(item.id.as_str());
+        let worn = s.worn.as_ref().is_some_and(|w| w.id == item.id && w.model == item.model);
         let card = container(
             column![
                 container(image(item.preview.clone()).width(100).height(150).content_fit(iced::ContentFit::Contain))
@@ -1315,7 +1577,23 @@ pub fn view(s: &State) -> Element<'_, Message> {
 
 #[cfg(test)]
 mod tests {
-    use super::valid_skin_id;
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("leather-skin-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn skin_png(pixel: [u8; 4]) -> Vec<u8> {
+        let img = ::image::RgbaImage::from_pixel(64, 64, ::image::Rgba(pixel));
+        let mut out = std::io::Cursor::new(Vec::new());
+        ::image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut out, ::image::ImageFormat::Png)
+            .unwrap();
+        out.into_inner()
+    }
 
     #[test]
     fn skin_ids_are_strict_hex() {
@@ -1323,5 +1601,112 @@ mod tests {
         assert!(!valid_skin_id("../secret"));
         assert!(!valid_skin_id("0123456789abcde"));
         assert!(!valid_skin_id("0123456789abcdeg"));
+    }
+
+    #[test]
+    fn atomic_writes_preserve_existing_file_on_failure() {
+        let dir = temp_dir("atomic");
+        let target = dir.join("index.json");
+        std::fs::write(&target, b"old").unwrap();
+        let result = atomic_replace(&target, |file| {
+            use std::io::Write;
+            file.write_all(b"partial")?;
+            Err(std::io::Error::new(std::io::ErrorKind::Other, "injected"))
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"old");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().flatten().count(), 1);
+        write_atomic(&target, b"new").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unreadable_index_is_not_overwritten_and_pngs_recover() {
+        let dir = temp_dir("recover");
+        let skins = skins_dir(&dir);
+        std::fs::create_dir_all(&skins).unwrap();
+        let png = skin_png([255, 0, 0, 255]);
+        let id = skin_id(&png);
+        write_atomic(&skins.join(format!("{id}.png")), &png).unwrap();
+        std::fs::write(skins.join("index.json"), b"{broken").unwrap();
+
+        let library = load_library(&dir);
+        assert_eq!(library.len(), 1);
+        assert_eq!(library[0].id, id);
+        assert!(edit_index(&dir, |index| index.skins.clear()).is_err());
+        assert_eq!(std::fs::read(skins.join("index.json")).unwrap(), b"{broken");
+        let save = SkinSave {
+            id: id.clone(),
+            png: png.clone(),
+            name: "Blocked".into(),
+            model: Model::Classic,
+            favorite: false,
+            worn_account: Some("acct-a".into()),
+        };
+        assert!(save_skin(&dir, &save).is_err());
+        assert_eq!(std::fs::read(skins.join("index.json")).unwrap(), b"{broken");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn worn_state_is_per_account_and_tracks_uploaded_model() {
+        let dir = temp_dir("worn");
+        let png = skin_png([1, 2, 3, 255]);
+        let id = skin_id(&png);
+        save_skin(
+            &dir,
+            &SkinSave {
+                id: id.clone(),
+                png: png.clone(),
+                name: "Classic look".into(),
+                model: Model::Classic,
+                favorite: false,
+                worn_account: Some("acct-a".into()),
+            },
+        )
+        .unwrap();
+        assert_eq!(load_worn(&dir, "acct-a"), Some(WornSkin { id: id.clone(), model: Model::Classic }));
+        assert_eq!(load_worn(&dir, "acct-b"), None);
+
+        // Editing the shared library entry does not change what the provider acknowledged.
+        save_skin(
+            &dir,
+            &SkinSave {
+                id: id.clone(),
+                png: png.clone(),
+                name: "Classic look".into(),
+                model: Model::Slim,
+                favorite: true,
+                worn_account: None,
+            },
+        )
+        .unwrap();
+        let worn_a = load_worn(&dir, "acct-a");
+        assert_eq!(worn_a, Some(WornSkin { id: id.clone(), model: Model::Classic }));
+        assert!(wearing(worn_a.as_ref(), Some(&id), Model::Classic));
+        assert!(!wearing(worn_a.as_ref(), Some(&id), Model::Slim));
+        assert!(!wearing(load_worn(&dir, "acct-b").as_ref(), Some(&id), Model::Classic));
+        let index = load_index_for_update(&skins_dir(&dir)).unwrap();
+        let entry = index.skins.iter().find(|entry| entry.id == id).unwrap();
+        assert_eq!((entry.model, entry.favorite), (Model::Slim, true));
+
+        let other_png = skin_png([9, 9, 9, 255]);
+        let other_id = skin_id(&other_png);
+        save_skin(
+            &dir,
+            &SkinSave {
+                id: other_id.clone(),
+                png: other_png,
+                name: "Slim look".into(),
+                model: Model::Slim,
+                favorite: false,
+                worn_account: Some("acct-b".into()),
+            },
+        )
+        .unwrap();
+        assert_eq!(load_worn(&dir, "acct-a"), Some(WornSkin { id, model: Model::Classic }));
+        assert_eq!(load_worn(&dir, "acct-b"), Some(WornSkin { id: other_id, model: Model::Slim }));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
