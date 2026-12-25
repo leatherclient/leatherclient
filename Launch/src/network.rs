@@ -312,6 +312,11 @@ pub fn view<'a>(s: &'a State, active: Option<&'a Account>) -> Element<'a, Messag
     };
 
     let page = container(column![head, space::vertical().height(28), body].height(Fill)).padding([32, 40]).width(Fill).height(Fill);
+    let page: Element<'a, Message> = if s.tab == Tab::Shop && s.shop.filter_open {
+        mouse_area(page).on_press(Message::Shop(crate::shop::Msg::ToggleFilter)).into()
+    } else {
+        page.into()
+    };
     if s.avatar_menu {
         let menu = container(
             column![

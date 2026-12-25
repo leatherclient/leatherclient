@@ -1268,8 +1268,8 @@ pub fn security_notice_modal<'a>(
 
     let dismiss_btn = button(text("Nah id win").size(13).color(theme::TEXT_MUTED))
         .padding([10, 18])
-        .style(theme::outline_button)
-        .on_press(Message::DismissSecurityNotice);
+        .style(theme::outline_button);
+    let dismiss_btn = if installing { dismiss_btn } else { dismiss_btn.on_press(Message::DismissSecurityNotice) };
 
     let footer_divider = container(space::horizontal())
         .width(Fill)
