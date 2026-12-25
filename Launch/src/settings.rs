@@ -1300,16 +1300,13 @@ pub fn security_notice_modal<'a>(
                 ..Default::default()
             }),
     );
-    let backdrop = mouse_area(
-        container(space::horizontal())
-            .width(Fill)
-            .height(Fill)
-            .style(|_| container::Style {
-                background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.76).into()),
-                ..Default::default()
-            }),
-    )
-    .on_press(Message::DismissSecurityNotice);
+    let backdrop = container(space::horizontal())
+        .width(Fill)
+        .height(Fill)
+        .style(|_| container::Style {
+            background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.76).into()),
+            ..Default::default()
+        });
 
     iced::widget::opaque(iced::widget::stack![backdrop, container(card).center(Fill)])
 }

@@ -542,7 +542,7 @@ pub fn view<'a>(s: &'a State) -> Element<'a, Message> {
         .height(Fill)
         .style(theme::flat(Color { a: 0.6, ..Color::BLACK }));
     let mut backdrop = mouse_area(backdrop);
-    if s.busy_message.is_none() {
+    if s.busy_message.is_none() && !s.import_busy {
         backdrop = backdrop.on_press(Message::NewInstance(Msg::Close));
     }
     let mut out: Element<'a, Message> = iced::widget::stack![

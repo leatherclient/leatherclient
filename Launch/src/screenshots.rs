@@ -550,7 +550,7 @@ pub fn lightbox<'a>(s: &'a State, instances: &'a [Instance]) -> Option<Element<'
     .align_y(Alignment::Center);
 
     // Lightbox uses the full-resolution capture handle (never the downscaled thumbnail).
-    let picture = container(image(shot.full_handle.clone()).width(Fill).height(Fill).content_fit(ContentFit::Contain)).width(Fill).height(Fill).padding([0, 8]);
+    let picture = iced::widget::opaque(container(image(shot.full_handle.clone()).width(Fill).height(Fill).content_fit(ContentFit::Contain)).width(Fill).height(Fill).padding([0, 8]));
     let middle = row![
         nav_arrow(false, pos_in_visible.is_some_and(|i| i > 0)),
         picture,
@@ -560,11 +560,13 @@ pub fn lightbox<'a>(s: &'a State, instances: &'a [Instance]) -> Option<Element<'
     .align_y(Alignment::Center)
     .height(Fill);
 
-    let mut content = column![top, middle].spacing(16).height(Fill);
+    let mut content = column![iced::widget::opaque(top), middle].spacing(16).height(Fill);
     if let Some(n) = &s.notice {
         content = content.push(container(text(n.as_str()).size(13).color(theme::TEXT_MUTED)).center_x(Fill));
     }
-    let backdrop = container(content).padding(24).width(Fill).height(Fill).style(theme::flat(Color { a: 0.92, ..Color::BLACK }));
-    // Swallow clicks so the grid underneath doesn't get them.
-    Some(mouse_area(backdrop).on_press(Message::Shots(Msg::Close)).into())
+    let backdrop = mouse_area(
+        container(space::horizontal()).width(Fill).height(Fill).style(theme::flat(Color { a: 0.92, ..Color::BLACK })),
+    )
+    .on_press(Message::Shots(Msg::Close));
+    Some(iced::widget::opaque(iced::widget::stack![backdrop, container(content).padding(24).width(Fill).height(Fill)]).into())
 }

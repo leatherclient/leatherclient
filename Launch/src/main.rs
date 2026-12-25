@@ -1455,7 +1455,11 @@ impl Launcher {
         let state = self.state.clone();
         let Some(ni) = self.new_instance.as_mut() else { return Task::none() };
         match msg {
-            Close => self.new_instance = None,
+            Close => {
+                if ni.busy_message.is_none() && !ni.import_busy {
+                    self.new_instance = None;
+                }
+            }
             Tab(t) => {
                 ni.tab = t;
                 ni.leather_dropdown = false;

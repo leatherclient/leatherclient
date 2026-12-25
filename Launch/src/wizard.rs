@@ -1,6 +1,6 @@
 //! First-run Startup Assistant: welcome, account manager, version picker, done.
 use crate::{icons, theme, Message};
-use iced::widget::{button, column, container, image, mouse_area, row, scrollable, space, text, text_input};
+use iced::widget::{button, column, container, image, row, scrollable, space, text, text_input};
 use iced::{Alignment, Color, Element, Fill};
 use leather_core::Account;
 use std::collections::HashMap;
@@ -219,12 +219,9 @@ pub fn view<'a>(
             ..Default::default()
         })
         .clip(true);
-    let backdrop = mouse_area(
-        container(space::horizontal())
-            .width(Fill)
-            .height(Fill)
-            .style(theme::flat(Color { a: 0.6, ..Color::BLACK })),
-    )
-    .on_press(Message::Wizard(Msg::Skip));
+    let backdrop = container(space::horizontal())
+        .width(Fill)
+        .height(Fill)
+        .style(theme::flat(Color { a: 0.6, ..Color::BLACK }));
     iced::widget::opaque(iced::widget::stack![backdrop, container(iced::widget::opaque(card)).center(Fill)])
 }
