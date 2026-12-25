@@ -1,7 +1,7 @@
 //! "New Instance" dialog: Custom, Leather Client, Import File, Import to Leather, Modrinth Packs.
 // People say this breaks, but I can't reproduce it so uhhhhhh
 use crate::{icons, theme, Message};
-use iced::widget::{button, checkbox, column, container, image, pick_list, radio, row, scrollable, space, text, text_input};
+use iced::widget::{button, checkbox, column, container, image, mouse_area, pick_list, radio, row, scrollable, space, text, text_input};
 use iced::{Alignment, Color, Element, Fill, Length};
 use leather_core::modrinth::Hit;
 use leather_core::{LauncherImportCandidate, VersionListEntry, LEATHER_VERSIONS};
@@ -61,7 +61,7 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
-            tab: Tab::Custom,
+            tab: Tab::Leather,
             name: String::new(),
             versions: Vec::new(),
             loading_versions: false,
@@ -532,10 +532,24 @@ pub fn view<'a>(s: &'a State) -> Element<'a, Message> {
     }
     card = card.push(divider()).push(container(footer).padding([16, 24]));
 
-    let mut out: Element<'a, Message> = container(container(card).width(880).height(Length::Fixed(600.0)).style(theme::new_instance_card).clip(true))
-        .center(Fill)
-        .style(theme::flat(Color { a: 0.6, ..Color::BLACK }))
-        .into();
+    let mut panel: Element<'a, Message> = container(card).width(880).height(Length::Fixed(600.0)).style(theme::new_instance_card).clip(true).into();
+    if s.leather_dropdown {
+        // An open dropdown dismisses on any click inside the card that a control didn't consume.
+        panel = mouse_area(panel).on_press(Message::NewInstance(Msg::ToggleLeatherDropdown)).into();
+    }
+    let backdrop = container(space::horizontal())
+        .width(Fill)
+        .height(Fill)
+        .style(theme::flat(Color { a: 0.6, ..Color::BLACK }));
+    let mut backdrop = mouse_area(backdrop);
+    if s.busy_message.is_none() {
+        backdrop = backdrop.on_press(Message::NewInstance(Msg::Close));
+    }
+    let mut out: Element<'a, Message> = iced::widget::stack![
+        backdrop,
+        container(iced::widget::opaque(panel)).center(Fill),
+    ]
+    .into();
     if let Some(msg) = &s.busy_message {
         out = iced::widget::stack![
             out,

@@ -365,6 +365,9 @@ impl Launcher {
             Message::TabSelected(tab) => {
                 self.managers.remove(&self.main_id);
                 self.tab = tab;
+                self.dropdown_open = false;
+                self.net.avatar_menu = false;
+                self.net.shop.filter_open = false;
                 if tab == Tab::News && matches!(self.news, news::Status::Idle) {
                     return self.refresh_news();
                 }
@@ -1455,6 +1458,7 @@ impl Launcher {
             Close => self.new_instance = None,
             Tab(t) => {
                 ni.tab = t;
+                ni.leather_dropdown = false;
                 match t {
                     T::Custom => {
                         ni.selected_version.clear();

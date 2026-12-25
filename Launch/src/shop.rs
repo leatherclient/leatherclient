@@ -1,6 +1,6 @@
 //! Leather Network shop: items, bundles, filters, redeem codes, and purchase flows.
 use crate::{icons, theme, Message};
-use iced::widget::{button, column, container, image, responsive, row, space, stack, text, text_input};
+use iced::widget::{button, column, container, image, mouse_area, responsive, row, space, stack, text, text_input};
 use iced::{Alignment, Color, ContentFit, Element, Fill, Length};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -337,7 +337,12 @@ pub fn view<'a>(s: &'a State, owned: &'a [String], balance: Option<i64>, images:
         .width(140)
         .style(theme::dropdown)
         .clip(true);
-        page = column![stack![container(page), container(menu).width(Fill).align_x(Alignment::End).padding(iced::Padding { top: 58.0, ..Default::default() })]];
+        let backdrop = mouse_area(container(space::horizontal()).width(Fill).height(Fill)).on_press(Message::Shop(Msg::ToggleFilter));
+        page = column![stack![
+            container(page),
+            backdrop,
+            container(iced::widget::opaque(menu)).width(Fill).align_x(Alignment::End).padding(iced::Padding { top: 58.0, ..Default::default() }),
+        ]];
     }
     page.into()
 }

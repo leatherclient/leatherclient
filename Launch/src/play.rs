@@ -1,7 +1,7 @@
 //! Play tab: background art, instance info, and the launch button with its instance picker.
 use crate::theme;
 use crate::Message;
-use iced::widget::{button, column, container, image, row, stack, text};
+use iced::widget::{button, column, container, image, mouse_area, row, space, stack, text};
 use iced::{Alignment, Color, Element, Fill, Length};
 use leather_core::Instance;
 
@@ -122,7 +122,7 @@ pub fn view<'a>(v: View<'a>) -> Element<'a, Message> {
             ),
         ]
         .spacing(6);
-        popup = Some(container(menu).width(260).max_height(320).padding(8).style(theme::dropdown));
+        popup = Some(iced::widget::opaque(container(menu).width(260).max_height(320).padding(8).style(theme::dropdown)));
     }
     section = section.push(launch_row);
 
@@ -148,6 +148,9 @@ pub fn view<'a>(v: View<'a>) -> Element<'a, Message> {
     }
     layers = layers.push(foreground);
     if let Some(o) = overlay {
+        layers = layers.push(
+            mouse_area(container(space::horizontal()).width(Fill).height(Fill)).on_press(Message::ToggleDropdown),
+        );
         layers = layers.push(o);
     }
     layers.into()

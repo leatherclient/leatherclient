@@ -566,5 +566,5 @@ pub fn lightbox<'a>(s: &'a State, instances: &'a [Instance]) -> Option<Element<'
     }
     let backdrop = container(content).padding(24).width(Fill).height(Fill).style(theme::flat(Color { a: 0.92, ..Color::BLACK }));
     // Swallow clicks so the grid underneath doesn't get them.
-    Some(mouse_area(backdrop).on_press(Message::Shots(Msg::DismissNotice)).into())
+    Some(mouse_area(backdrop).on_press(Message::Shots(Msg::Close)).into())
 }

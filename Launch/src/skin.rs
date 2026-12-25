@@ -585,6 +585,7 @@ pub fn modal(s: &State) -> Option<Element<'_, Message>> {
         button(text("Okay").size(14).font(theme::BOLD).color(Color::BLACK)).padding([9, 22]).style(theme::white_button).on_press(Message::Skin(Msg::Okay)).into()
     };
     col = col.push(row![space::horizontal(), cancel, okay].spacing(10).width(Fill));
-    Some(settings::modal(container(col).width(Length::Fixed(560.0))))
+    let dismiss = (!s.busy).then(|| Message::Skin(Msg::Cancel));
+    Some(settings::modal(container(col).width(Length::Fixed(560.0)), dismiss))
 }
 

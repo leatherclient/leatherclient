@@ -1,6 +1,6 @@
 //! Settings tab: sub-nav plus the Accounts panel (list, Microsoft / offline sign-in, remove).
 use crate::{icons, theme, Message};
-use iced::widget::{button, column, container, image, row, scrollable, slider, space, text, text_input, toggler};
+use iced::widget::{button, column, container, image, mouse_area, row, scrollable, slider, space, text, text_input, toggler};
 use iced::{Alignment, Color, Element, Fill, Length};
 use leather_core::{Account, Appearance, LauncherSettings};
 use std::collections::HashMap;
@@ -986,12 +986,18 @@ pub fn view<'a>(v: View<'a>) -> Element<'a, Message> {
 }
 
 /// Centered dialog on a dimmed backdrop; swallows clicks so the page underneath stays inert.
-pub fn modal<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    iced::widget::opaque(
-        container(container(content.into()).style(theme::modal_card).padding(32).max_width(640))
-            .center(Fill)
-            .style(theme::flat(Color { a: 0.8, ..Color::BLACK })),
-    )
+/// Clicking the backdrop emits `dismiss` when set.
+pub fn modal<'a>(content: impl Into<Element<'a, Message>>, dismiss: Option<Message>) -> Element<'a, Message> {
+    let backdrop = container(space::horizontal())
+        .width(Fill)
+        .height(Fill)
+        .style(theme::flat(Color { a: 0.8, ..Color::BLACK }));
+    let mut backdrop = mouse_area(backdrop);
+    if let Some(msg) = dismiss {
+        backdrop = backdrop.on_press(msg);
+    }
+    let card = iced::widget::opaque(container(container(content.into()).style(theme::modal_card).padding(32).max_width(640)));
+    iced::widget::opaque(iced::widget::stack![backdrop, container(card).center(Fill)])
 }
 
 pub fn msa_modal<'a>(code: &'a leather_core::DeviceCodeResponse, copied: bool) -> Element<'a, Message> {
@@ -1025,6 +1031,7 @@ pub fn msa_modal<'a>(code: &'a leather_core::DeviceCodeResponse, copied: bool) -
         ]
         .spacing(20)
         .align_x(Alignment::Center),
+        Some(Message::CancelMicrosoft),
     )
 }
 
@@ -1067,6 +1074,7 @@ pub fn prompt_modal<'a>(p: &'a Prompt) -> Element<'a, Message> {
         ]
         .spacing(14)
         .width(380),
+        Some(Message::PromptCancel),
     )
 }
 
@@ -1086,6 +1094,7 @@ pub fn confirm_modal<'a>(message: &'a str, yes_label: &'a str) -> Element<'a, Me
         ]
         .spacing(18)
         .width(380),
+        Some(Message::ConfirmNo),
     )
 }
 
@@ -1097,6 +1106,7 @@ pub fn notice_modal<'a>(message: &'a str) -> Element<'a, Message> {
         ]
         .spacing(18)
         .width(380),
+        Some(Message::DismissNotice),
     )
 }
 
@@ -1281,27 +1291,25 @@ pub fn security_notice_modal<'a>(
         ..Default::default()
     });
 
-    let card = container(column![header, divider, body_col, footer_divider, footer])
-        .width(720)
-        .style(move |_| container::Style {
-            background: Some(modal_bg.into()),
-            border: iced::Border { color: border_col, width: 1.0, radius: 10.0.into() },
-            shadow: iced::Shadow {
-                color: Color::from_rgba(0.0, 0.0, 0.0, 0.72),
-                offset: iced::Vector::new(0.0, 16.0),
-                blur_radius: 48.0,
-            },
-            ..Default::default()
-        });
+    let card = iced::widget::opaque(
+        container(column![header, divider, body_col, footer_divider, footer])
+            .width(720)
+            .style(move |_| container::Style {
+                background: Some(modal_bg.into()),
+                border: iced::Border { color: border_col, width: 1.0, radius: 10.0.into() },
+                ..Default::default()
+            }),
+    );
+    let backdrop = mouse_area(
+        container(space::horizontal())
+            .width(Fill)
+            .height(Fill)
+            .style(|_| container::Style {
+                background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.76).into()),
+                ..Default::default()
+            }),
+    )
+    .on_press(Message::DismissSecurityNotice);
 
-    container(card)
-        .width(Fill)
-        .height(Fill)
-        .align_x(Alignment::Center)
-        .align_y(Alignment::Center)
-        .style(|_| container::Style {
-            background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.76).into()),
-            ..Default::default()
-        })
-        .into()
+    iced::widget::opaque(iced::widget::stack![backdrop, container(card).center(Fill)])
 }
