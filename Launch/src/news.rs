@@ -42,7 +42,7 @@ fn inline<'a>(src: &'a str, base_size: f32, bold_all: bool) -> Vec<Span<'a, Stri
         ..theme::REGULAR
     };
     while !rest.is_empty() {
-        let next = rest.find(|c| c == '*' || c == '[').unwrap_or(rest.len());
+        let next = rest.find(['*', '[']).unwrap_or(rest.len());
         if next > 0 {
             spans.push(span(&rest[..next]).size(base_size).font(font(false, false)).color(theme::TEXT_MUTED));
             rest = &rest[next..];
@@ -96,6 +96,79 @@ fn body<'a>(src: &'a str) -> Element<'a, Message> {
     blocks.into()
 }
 
+fn card<'a>(item: &'a NewsItem) -> Element<'a, Message> {
+    container(
+        column![
+            text(item.date.as_str()).size(12).color(theme::TEXT_MUTED),
+            text(item.title.as_str()).size(18).font(theme::BOLD).color(theme::TEXT),
+            body(&item.body),
+        ]
+        .spacing(6),
+    )
+    .padding(20)
+    .width(Fill)
+    .style(theme::panel)
+    .into()
+}
+
+fn strip_links(src: &str) -> String {
+    let mut out = String::new();
+    let mut rest = src;
+    while let Some(start) = rest.find('[') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        if let Some(mid) = after.find("](") {
+            if let Some(end) = after[mid + 2..].find(')') {
+                out.push_str(&after[..mid]);
+                rest = &after[mid + 2 + end + 1..];
+                continue;
+            }
+        }
+        out.push('[');
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+// shortcut: home cards show a plain-text excerpt instead of the full markdown body; render full markdown or send users to the News tab if richer previews are needed.
+fn excerpt(src: &str, max: usize) -> String {
+    let plain = strip_links(src).replace("**", "").replace(['*', '#'], "");
+    let joined = plain.split_whitespace().filter(|w| *w != "-").collect::<Vec<_>>().join(" ");
+    let mut out: String = joined.chars().take(max).collect();
+    if joined.chars().count() > max {
+        out = out.trim_end().to_string();
+        out.push('…');
+    }
+    out
+}
+
+fn recent_card<'a>(item: &'a NewsItem) -> Element<'a, Message> {
+    button(
+        column![
+            text(item.date.as_str()).size(11).color(theme::TEXT_MUTED),
+            text(item.title.as_str()).size(17).font(theme::BOLD).color(theme::TEXT),
+            text(excerpt(&item.body, 190)).size(12).color(theme::TEXT_MUTED),
+        ]
+        .spacing(7),
+    )
+    .padding(18)
+    .width(iced::Length::Fixed(380.0))
+    .style(theme::content_card(false))
+    .on_press(Message::TabSelected(crate::Tab::News))
+    .into()
+}
+
+/// The two newest news cards stacked for the home screen.
+pub fn recent<'a>(status: &'a Status) -> Element<'a, Message> {
+    match status {
+        Status::Failed(e) => text(e.as_str()).size(12).color(theme::TEXT_MUTED).into(),
+        Status::Loaded(items) if items.is_empty() => text("No news yet.").size(12).color(theme::TEXT_MUTED).into(),
+        Status::Loaded(items) => column(items.iter().take(2).map(recent_card)).spacing(10).into(),
+        Status::Idle | Status::Loading => text("Loading news...").size(12).color(theme::TEXT_MUTED).into(),
+    }
+}
+
 pub fn view<'a>(status: &'a Status) -> Element<'a, Message> {
     let head = row![
         column![
@@ -117,22 +190,9 @@ pub fn view<'a>(status: &'a Status) -> Element<'a, Message> {
 
     let content: Element<'a, Message> = match status {
         Status::Failed(e) => text(e.as_str()).color(theme::TEXT_MUTED).into(),
-        Status::Loaded(items) if !items.is_empty() => {
-            let cards = column(items.iter().map(|item| {
-                container(
-                    column![
-                        text(item.date.as_str()).size(12).color(theme::TEXT_MUTED),
-                        text(item.title.as_str()).size(18).font(theme::BOLD).color(theme::TEXT),
-                        body(&item.body),
-                    ]
-                    .spacing(6),
-                )
-                .padding(20)
-                .width(Fill)
-                .style(theme::panel)
-                .into()
-            }))
-            .spacing(12);
+        Status::Loaded(items) if items.is_empty() => text("No news yet.").color(theme::TEXT_MUTED).into(),
+        Status::Loaded(items) => {
+            let cards = column(items.iter().map(card)).spacing(12);
             crate::smooth_scroll::smooth(
                 scrollable(container(cards).padding(iced::Padding { right: 14.0, ..Default::default() }))
                     .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(8).scroller_width(6).margin(0)))
@@ -140,7 +200,7 @@ pub fn view<'a>(status: &'a Status) -> Element<'a, Message> {
                     .height(Fill),
             )
         }
-        _ => text("Loading news...").color(theme::TEXT_MUTED).into(),
+        Status::Idle | Status::Loading => text("Loading news...").color(theme::TEXT_MUTED).into(),
     };
 
     container(column![head, space::vertical().height(28), content].height(Fill))
@@ -148,4 +208,17 @@ pub fn view<'a>(status: &'a Status) -> Element<'a, Message> {
         .width(Fill)
         .height(Fill)
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::excerpt;
+
+    #[test]
+    fn excerpt_strips_markdown_and_truncates() {
+        assert_eq!(excerpt("**Hi** - there", 50), "Hi there");
+        assert_eq!(excerpt("abcdef", 4), "abcd…");
+        assert_eq!(excerpt("Read [notes](https://example.com/long/path) now", 50), "Read notes now");
+        assert_eq!(excerpt("Read [notes](https://example.com/long/path)", 10), "Read notes");
+    }
 }
