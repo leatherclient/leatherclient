@@ -55,7 +55,6 @@ public class LeatherApi {
             if (user != null) {
                 return new UserProfile(true, user.equippedBackPaper);
             }
-            net.maybeRefreshPresence();
         }
         
         return new UserProfile(false, null);
@@ -75,9 +74,6 @@ public class LeatherApi {
         LeatherNetworkClient net = LeatherNetworkClient.getInstance();
         if (net == null) return false;
         if (net.getUserData(playerName) != null) return true;
-        // Unknown name: pull a fresh presence list (throttled), so a player who only just joined
-        // gets their badge on a later frame instead of staying unbadged for the session.
-        net.maybeRefreshPresence();
         return false;
     }
 
@@ -174,7 +170,7 @@ public class LeatherApi {
     // remembered for the whole session, so one dropped request left that cape missing until restart.
     private static final java.util.Set<String> IN_FLIGHT = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final java.util.Map<String, Long> RETRY_AT = new java.util.concurrent.ConcurrentHashMap<>();
-    private static final long RETRY_MS = 15_000;
+    private static final long RETRY_MS = 3_000;
     private static volatile int generation = 0;
 
     public static int generation() { return generation; }

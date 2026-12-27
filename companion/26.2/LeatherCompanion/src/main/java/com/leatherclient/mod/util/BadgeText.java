@@ -19,7 +19,7 @@ public final class BadgeText {
     private static final String[] RES_KEYS = {"h", "1", "2", "4"}; // matches font/badge/e_s<scale>_r<res>.json
     // The editor's fonts: one glyph per size and vertical offset, and spaces in quarter GUI units for sideways moves.
     private static final int GLYPH_BASE = 0xE100, Y_STEPS = 33, SPACE_BASE = 0xF000, SPACE_ZERO = 32;
-    private static final int DEFAULT_COLOR = 0x141418;
+    private static final int DEFAULT_COLOR = 0xFFFFFF;
 
     // Chat: drawn at the GUI scale, so use the font rasterized at exactly that scale (1:1 pixels).
     public static Component prepend(Component message, String playerName, boolean offline) {

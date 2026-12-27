@@ -32,17 +32,23 @@ public final class NametagBadge {
         try {
             String name = com.leatherclient.bridge.ProfileCompat.profileName(((AbstractClientPlayer) self).getGameProfile());
             if (name == null || !LeatherApi.isLeatherUser(name)) return;
+            String original = TextCompat.asString(text);
+            if (original.indexOf('\uE000') >= 0) return;
+            String cacheKey = name.toLowerCase(java.util.Locale.ROOT) + "|" + original;
             long now = System.currentTimeMillis();
-            Cached cached = CACHE.get(name);
+            Cached cached = CACHE.get(cacheKey);
             if (cached != null && now - cached.at < CACHE_MS) {
                 cir.setReturnValue(cached.text);
                 return;
             }
-            if (TextCompat.asString(text).indexOf('\uE000') >= 0) return;
             Component badged = BadgeText.prependWorld(text, name, false);
             if (CACHE.size() > 256) CACHE.clear();
-            CACHE.put(name, new Cached(badged, now));
+            CACHE.put(cacheKey, new Cached(badged, now));
             cir.setReturnValue(badged);
         } catch (Throwable ignored) {}
+    }
+
+    public static void invalidateAll() {
+        CACHE.clear();
     }
 }

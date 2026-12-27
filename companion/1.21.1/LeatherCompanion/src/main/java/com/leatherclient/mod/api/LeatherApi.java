@@ -72,7 +72,8 @@ public class LeatherApi {
         }
 
         LeatherNetworkClient net = LeatherNetworkClient.getInstance();
-        return net != null && net.getUserData(playerName) != null;
+        if (net != null && net.getUserData(playerName) != null) return true;
+        return false;
     }
 
     // Vanilla cape atlas is 64x32 with the body at 10x16. At 16x that body is exactly 160x256,
@@ -168,7 +169,7 @@ public class LeatherApi {
     // remembered for the whole session, so one dropped request left that cape missing until restart.
     private static final java.util.Set<String> IN_FLIGHT = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final java.util.Map<String, Long> RETRY_AT = new java.util.concurrent.ConcurrentHashMap<>();
-    private static final long RETRY_MS = 15_000;
+    private static final long RETRY_MS = 3_000;
     private static volatile int generation = 0;
 
     public static int generation() { return generation; }

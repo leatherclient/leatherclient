@@ -37,6 +37,23 @@ public class LeatherNetworkClient {
     private volatile CopyOnWriteArrayList<FriendData> friends = new CopyOnWriteArrayList<>();
     private volatile CopyOnWriteArrayList<LeatherUserData> leatherUsers = new CopyOnWriteArrayList<>();
     private volatile java.util.Map<String, LeatherUserData> leatherUsersMap = new java.util.concurrent.ConcurrentHashMap<>();
+    // Public /user/<name> cache: badges/capes stay correct even if lobby presence is stale, missing,
+    // or the two players joined the same server through different aliases/ports.
+    private final java.util.Map<String, LeatherUserData> publicUsers = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, Long> publicFetchAt = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, Long> publicNegativeAt = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Set<String> publicFetchInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Map<String, Integer> publicVariant = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ExecutorService publicExecutor = java.util.concurrent.Executors.newFixedThreadPool(3, r -> {
+        Thread t = new Thread(r, "Leather-PublicGet");
+        t.setDaemon(true);
+        return t;
+    });
+    private static final long PUBLIC_NOT_FOUND_MS = 60_000L;
+    private volatile java.util.Map<String, String> badgeColorMap;
+    private volatile long badgeColorsRequestedAt;
+    private final java.util.concurrent.atomic.AtomicLong syncSeq = new java.util.concurrent.atomic.AtomicLong();
+    private volatile int serverPushGen;
     private volatile CopyOnWriteArrayList<MessageData> currentMessages = new CopyOnWriteArrayList<>();
     private final java.util.Map<String, InboxEntry> inbox = new java.util.concurrent.ConcurrentHashMap<>();
     private String currentDmTarget = null;
@@ -187,13 +204,18 @@ public class LeatherNetworkClient {
 
     public static void init() {
         if (instance == null) {
-            new Thread(() -> {
+            Thread authThread = new Thread(() -> {
                 LeatherCompanionClient.LOGGER.info("Leather Network init triggered! Checking for token...");
                 try {
+                    // Create the client immediately so public profile lookups work even before the token arrives.
+                    instance = new LeatherNetworkClient();
+                    instance.requestBadgeColors();
                     String authToken = System.getProperty("leather.token");
                     
-                    // Poll for up to 15 seconds for .leather_token to appear if launcher is writing it async
-                    for (int attempt = 0; attempt < 15 && (authToken == null || authToken.isEmpty() || authToken.equals("NONE")); attempt++) {
+                    // Wait for the launcher's .leather_token (written async at launch). Poll quickly for the first
+                    // 15s, then slower for up to ~5 minutes so a slow launcher no longer kills presence for the session.
+                    int attempt = 0;
+                    while (authToken == null || authToken.isEmpty() || authToken.equals("NONE")) {
                         java.util.List<java.io.File> tokenCandidates = new java.util.ArrayList<>();
                         tokenCandidates.add(new java.io.File(".leather_token"));
                         tokenCandidates.add(new java.io.File(System.getProperty("user.dir", "."), ".leather_token"));
@@ -230,15 +252,16 @@ public class LeatherNetworkClient {
                         }
 
                         if (authToken != null && !authToken.isEmpty() && !authToken.equals("NONE")) break;
-                        try { Thread.sleep(1000); } catch (InterruptedException ignored) {}
+                        if (attempt == 15) {
+                            LeatherCompanionClient.LOGGER.warn("No auth token yet - still waiting for the launcher...");
+                        }
+                        if (attempt++ >= 300) {
+                            LeatherCompanionClient.LOGGER.warn("No auth token provided by launcher - not connecting to Leather Network.");
+                            return;
+                        }
+                        try { Thread.sleep(attempt < 15 ? 1000 : 2000); } catch (InterruptedException ignored) { return; }
                     }
 
-                    if (authToken == null || authToken.equals("NONE") || authToken.isEmpty()) {
-                        LeatherCompanionClient.LOGGER.warn("No auth token provided by launcher - not connecting to Leather Network.");
-                        return;
-                    }
-
-                    instance = new LeatherNetworkClient();
                     instance.savedAuthToken = authToken;
                     instance.mcName = getLocalPlayerUsername();
                     instance.connectSSE();
@@ -247,7 +270,9 @@ public class LeatherNetworkClient {
                 } catch (Throwable t) {
                     LeatherCompanionClient.LOGGER.error("CRITICAL ERROR inside LeatherNetworkClient thread!", t);
                 }
-            }, "Leather-Auth-Thread").start();
+            }, "Leather-Auth-Thread");
+            authThread.setDaemon(true);
+            authThread.start();
         }
     }
 
@@ -281,7 +306,9 @@ public class LeatherNetworkClient {
                     return;
                 }
                 if (!connected) { heartbeatFails = 0; continue; }
-                postAsync("/auth/heartbeat", new JsonObject(), ok -> {
+                JsonObject hb = new JsonObject();
+                hb.addProperty("serverId", currentServerId);
+                postAsync("/auth/heartbeat", hb, ok -> {
                     if (ok) { heartbeatFails = 0; return; }
                     // The stream can die silently (NAT/tunnel idle drop) with no read ever failing, so a run of
                     // failed heartbeats is the only sign. Cut the stream so the SSE thread reconnects.
@@ -347,6 +374,8 @@ public class LeatherNetworkClient {
                     }
 
                     requestAllData();
+                    serverPushGen++;
+                    pushServerPresence(serverPushGen, 0);
 
                     try (BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"))) {
                         String line;
@@ -412,19 +441,8 @@ public class LeatherNetworkClient {
                     String cape = hasString(eo, "equippedBackPaper") ? eo.get("equippedBackPaper").getAsString() : null;
                     String badge = hasString(eo, "badgeType") ? eo.get("badgeType").getAsString() : null;
                     String color = hasString(eo, "badgeColor") ? eo.get("badgeColor").getAsString() : null;
-                    LeatherUserData user = leatherUsersMap.get(who.toLowerCase());
-                    if (user != null) {
-                        user.equippedBackPaper = cape;
-                        user.badgeType = badge;
-                        user.badgeColor = color;
-                    }
-                    ProfileData p = profile;
-                    if (p != null && p.name != null && p.name.equalsIgnoreCase(who)) {
-                        p.equippedBackPaper = cape;
-                        p.badgeType = badge;
-                        if (color != null) p.badgeColor = color;
-                        if (capes != null) capes.equipped = cape;
-                    }
+                    boolean hasCape = eo.has("equippedBackPaper");
+                    applyEquipUpdate(who, hasCape, cape, badge, color);
                     break;
                 }
                     
@@ -629,6 +647,179 @@ public class LeatherNetworkClient {
         }, "Leather-GetAsync-Thread").start();
     }
 
+    private void getPublicAsync(String endpoint, java.util.function.Consumer<String> onBody) {
+        getPublicAsync(endpoint, onBody, null);
+    }
+
+    private void getPublicAsync(String endpoint, java.util.function.Consumer<String> onBody, java.util.function.IntConsumer onFail) {
+        publicExecutor.execute(() -> {
+            java.net.HttpURLConnection conn = null;
+            try {
+                java.net.URL url = new java.net.URL(BASE_URL + endpoint);
+                conn = (java.net.HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setRequestProperty("User-Agent", "LeatherCompanion/2.4");
+                if (mcName != null) conn.setRequestProperty("X-MC-Name", mcName);
+                if (savedAuthToken != null) conn.setRequestProperty("X-Game-Token", savedAuthToken);
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(8000);
+                int code = conn.getResponseCode();
+                if (code == 200) {
+                    try (BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"))) {
+                        StringBuilder sb = new StringBuilder();
+                        String line;
+                        while ((line = reader.readLine()) != null) sb.append(line);
+                        if (onBody != null) onBody.accept(sb.toString());
+                    }
+                } else {
+                    if (code >= 500) LeatherCompanionClient.LOGGER.warn("Public GET " + endpoint + " failed: HTTP " + code);
+                    if (onFail != null) onFail.accept(code);
+                }
+            } catch (Exception e) {
+                LeatherCompanionClient.LOGGER.warn("Public GET " + endpoint + " failed: " + e);
+                if (onFail != null) onFail.accept(0);
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
+    private void requestBadgeColors() {
+        long now = System.currentTimeMillis();
+        if (now - badgeColorsRequestedAt < 10_000L) return;
+        badgeColorsRequestedAt = now;
+        getPublicAsync("/badges", body -> {
+            try {
+                JsonElement root = GSON.fromJson(body, JsonElement.class);
+                if (root == null || !root.isJsonArray()) return;
+                java.util.Map<String, String> map = new java.util.concurrent.ConcurrentHashMap<>();
+                for (JsonElement e : root.getAsJsonArray()) {
+                    if (!e.isJsonObject()) continue;
+                    JsonObject o = e.getAsJsonObject();
+                    if (o.has("id") && o.has("color") && !o.get("id").isJsonNull() && !o.get("color").isJsonNull()) {
+                        map.put(o.get("id").getAsString().toLowerCase(java.util.Locale.ROOT), o.get("color").getAsString());
+                    }
+                }
+                if (map.isEmpty()) return;
+                badgeColorMap = map;
+                for (LeatherUserData u : publicUsers.values()) {
+                    if (u.badgeColor == null && u.badgeType != null) u.badgeColor = map.get(u.badgeType.toLowerCase(java.util.Locale.ROOT));
+                }
+                for (LeatherUserData u : leatherUsers) {
+                    if (u.badgeColor == null && u.badgeType != null) u.badgeColor = map.get(u.badgeType.toLowerCase(java.util.Locale.ROOT));
+                }
+                ProfileData p = profile;
+                if (p != null && p.badgeColor == null && p.badgeType != null) {
+                    p.badgeColor = map.get(p.badgeType.toLowerCase(java.util.Locale.ROOT));
+                }
+                com.leatherclient.mod.util.NametagBadge.invalidateAll();
+            } catch (Exception e) {
+                LeatherCompanionClient.LOGGER.error("Failed to parse badge colours", e);
+            }
+        });
+    }
+
+    private String badgeColorFor(String badgeType) {
+        if (badgeType == null || badgeType.isEmpty()) return null;
+        java.util.Map<String, String> map = badgeColorMap;
+        if (map == null) {
+            requestBadgeColors();
+            return null;
+        }
+        String color = map.get(badgeType.toLowerCase(java.util.Locale.ROOT));
+        if (color == null) requestBadgeColors();
+        return color;
+    }
+
+    private void requestPublicUser(String rawName, String key, long minIntervalMs) {
+        long now = System.currentTimeMillis();
+        Long at = publicFetchAt.get(key);
+        if (at != null && now - at < minIntervalMs) return;
+        Long neg = publicNegativeAt.get(key);
+        if (neg != null && now - neg < PUBLIC_NOT_FOUND_MS) return;
+        if (key == null || key.isEmpty()) return;
+        if (!publicFetchInFlight.add(key)) return;
+        publicFetchAt.put(key, now);
+        int variant = publicVariant.getOrDefault(key, 0);
+        String hintedType = null;
+        LeatherUserData known = publicUsers.get(key);
+        if (known != null && known.accountType != null) hintedType = known.accountType;
+        if (hintedType == null) {
+            LeatherUserData lobby = leatherUsersMap.get(key);
+            if (lobby != null && lobby.accountType != null) hintedType = lobby.accountType;
+        }
+        String query = null;
+        if (variant == 0 && hintedType != null) {
+            query = hintedType.equalsIgnoreCase("msa") || hintedType.equalsIgnoreCase("microsoft") ? "msa" : "cracked";
+        } else if (variant == 1) {
+            query = "cracked";
+        } else if (variant == 2) {
+            query = "msa";
+        }
+        final String path;
+        try {
+            String encoded = java.net.URLEncoder.encode(rawName, "UTF-8");
+            path = "/user/" + encoded + (query != null ? "?account_type=" + query : "");
+        } catch (Exception e) {
+            publicFetchInFlight.remove(key);
+            return;
+        }
+        getPublicAsync(path, body -> {
+            publicFetchInFlight.remove(key);
+            try {
+                JsonObject o = GSON.fromJson(body, JsonObject.class);
+                if (o == null) {
+                    failPublicUser(key, minIntervalMs, 0);
+                    return;
+                }
+                String resolvedName = o.has("mcName") && !o.get("mcName").isJsonNull() ? o.get("mcName").getAsString() : rawName;
+                String accountType = o.has("accountType") && !o.get("accountType").isJsonNull() ? o.get("accountType").getAsString() : null;
+                String cape = o.has("equippedBackPaper") && !o.get("equippedBackPaper").isJsonNull() ? o.get("equippedBackPaper").getAsString() : null;
+                String badge = o.has("equippedBadge") && !o.get("equippedBadge").isJsonNull() ? o.get("equippedBadge").getAsString() : null;
+                LeatherUserData u = publicUsers.computeIfAbsent(key, k -> new LeatherUserData());
+                u.name = resolvedName;
+                if (accountType != null) u.accountType = accountType;
+                if (o.has("equippedBackPaper")) u.equippedBackPaper = cape;
+                if (badge != null) {
+                    u.badgeType = badge;
+                    String resolved = badgeColorFor(badge);
+                    if (resolved != null) u.badgeColor = resolved;
+                }
+                if (u.badgeColor == null && u.badgeType != null) {
+                    String resolved = badgeColorFor(u.badgeType);
+                    if (resolved != null) u.badgeColor = resolved;
+                }
+                publicNegativeAt.remove(key);
+                publicVariant.remove(key);
+                com.leatherclient.mod.util.NametagBadge.invalidateAll();
+                if (cape != null && !cape.isEmpty() && !"none".equalsIgnoreCase(cape)) {
+                    com.leatherclient.mod.api.LeatherApi.getCapeTexture(cape);
+                }
+            } catch (Exception e) {
+                LeatherCompanionClient.LOGGER.error("Failed to parse public user " + rawName, e);
+                failPublicUser(key, minIntervalMs, 0);
+            }
+        }, code -> failPublicUser(key, minIntervalMs, code));
+    }
+
+    private void failPublicUser(String key, long minIntervalMs, int code) {
+        publicFetchInFlight.remove(key);
+        long now = System.currentTimeMillis();
+        if (code == 0 || code >= 500 || code == 429) {
+            // Transient failure: retry soon instead of poisoning the negative cache.
+            publicFetchAt.put(key, now - minIntervalMs + 5_000L);
+            return;
+        }
+        int next = publicVariant.getOrDefault(key, 0) + 1;
+        if (next >= 3) {
+            publicVariant.remove(key);
+            publicNegativeAt.put(key, now);
+        } else {
+            publicVariant.put(key, next);
+            publicFetchAt.put(key, now - minIntervalMs + 500L);
+        }
+    }
+
     private void notifyAction(String successMessage, String failureMessage, boolean success) {
         feedback(success ? successMessage : failureMessage, success);
     }
@@ -656,12 +847,49 @@ public class LeatherNetworkClient {
     private volatile String currentServerId = "";
     public String getCurrentServerId() { return currentServerId; }
 
+    public static String normalizeServerId(String address) {
+        if (address == null) return "";
+        String s = address.trim().toLowerCase(java.util.Locale.ROOT);
+        if (s.startsWith("minecraft://")) s = s.substring("minecraft://".length());
+        while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
+        if (s.endsWith(":25565")) s = s.substring(0, s.length() - 6);
+        if (s.endsWith(".")) s = s.substring(0, s.length() - 1);
+        return s;
+    }
+
     public void setServerId(String address) {
-        this.currentServerId = address == null ? "" : address;
-        JsonObject obj = new JsonObject();
-        obj.addProperty("serverId", currentServerId);
-        postAsync("/server", obj);
+        String normalized = normalizeServerId(address);
+        boolean changed = !normalized.equals(currentServerId);
+        this.currentServerId = normalized;
+        if (changed) {
+            this.leatherUsers = new CopyOnWriteArrayList<>();
+            this.leatherUsersMap = new java.util.concurrent.ConcurrentHashMap<>();
+        }
+        serverPushGen++;
+        pushServerPresence(serverPushGen, 0);
         requestAllData();
+    }
+
+    private void pushServerPresence(final int gen, final long delayMs) {
+        if (!connected || gen != serverPushGen) return;
+        Thread thread = new Thread(() -> {
+            try {
+                if (delayMs > 0) Thread.sleep(delayMs);
+            } catch (InterruptedException ignored) {
+                return;
+            }
+            if (!connected || gen != serverPushGen) return;
+            JsonObject obj = new JsonObject();
+            obj.addProperty("serverId", currentServerId);
+            postAsync("/server", obj, ok -> {
+                if (!ok && connected && gen == serverPushGen) {
+                    long next = delayMs <= 0 ? 1000L : Math.min(30_000L, delayMs * 2);
+                    pushServerPresence(gen, next);
+                }
+            });
+        }, "Leather-Server-Presence");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     public void sendMessage(String to, String message) {
@@ -783,6 +1011,14 @@ public class LeatherNetworkClient {
             for (CapeOption option : current.capes) if (id.equals(option.id)) name = option.name;
         }
         final String shown = id == null ? "No back-paper" : (name != null ? name : id);
+        final ProfileData prevProfile = profile;
+        final String prevCape = prevProfile != null ? prevProfile.equippedBackPaper : null;
+        final CapesData prevCapes = capes;
+        final String prevCapesEquipped = prevCapes != null ? prevCapes.equipped : null;
+        // Optimistic: your own screen updates immediately; rollback only if the server rejects it.
+        if (profile != null) profile.equippedBackPaper = id;
+        if (capes != null) capes.equipped = id;
+        if (id != null && !id.isEmpty()) com.leatherclient.mod.api.LeatherApi.getCapeTexture(id);
         postAsyncResult("/user/equip", obj, (ok, error) -> {
             if (ok) {
                 if (profile != null) profile.equippedBackPaper = id;
@@ -790,6 +1026,8 @@ public class LeatherNetworkClient {
                 capesRequestedAt = 0;
                 cosmeticError = null;
             } else {
+                if (prevProfile != null) prevProfile.equippedBackPaper = prevCape;
+                if (prevCapes != null) prevCapes.equipped = prevCapesEquipped;
                 cosmeticError = error != null ? error : "Couldn't equip " + shown + ".";
                 cosmeticErrorAt = System.currentTimeMillis();
             }
@@ -915,20 +1153,52 @@ public class LeatherNetworkClient {
     public void requestProfile() { requestAllData(); }
 
     public void requestAllData() {
+        if (!connected) return;
+        final long seq = syncSeq.incrementAndGet();
         getAsync("/sync", body -> {
+            if (seq != syncSeq.get()) return;
             try {
                 SyncData data = GSON.fromJson(body, SyncData.class);
                 if (data != null) {
-                    if (data.profile != null) this.profile = data.profile;
+                    if (data.profile != null) {
+                        this.profile = data.profile;
+                        if (data.profile.badgeColor == null && data.profile.badgeType != null) {
+                            String resolved = badgeColorFor(data.profile.badgeType);
+                            if (resolved != null) data.profile.badgeColor = resolved;
+                        }
+                    }
                     if (data.party != null) this.party = data.party;
                     if (data.friends != null) this.friends = new CopyOnWriteArrayList<>(data.friends);
                     if (data.users != null) {
-                        this.leatherUsers = new CopyOnWriteArrayList<>(data.users);
+                        java.util.List<LeatherUserData> mergedList = new java.util.ArrayList<>();
                         java.util.Map<String, LeatherUserData> newMap = new java.util.concurrent.ConcurrentHashMap<>();
+                        long now = System.currentTimeMillis();
                         for (LeatherUserData u : data.users) {
-                            newMap.put(u.name.toLowerCase(), u);
+                            if (u == null || u.name == null) continue;
+                            String key = u.name.toLowerCase(java.util.Locale.ROOT);
+                            if (u.badgeColor == null && u.badgeType != null) {
+                                String resolved = badgeColorFor(u.badgeType);
+                                if (resolved != null) u.badgeColor = resolved;
+                            }
+                            LeatherUserData shared = publicUsers.computeIfAbsent(key, k -> new LeatherUserData());
+                            shared.name = u.name;
+                            if (u.identityKey != null) shared.identityKey = u.identityKey;
+                            if (u.accountType != null) shared.accountType = u.accountType;
+                            shared.equippedBackPaper = u.equippedBackPaper;
+                            if (u.badgeType != null) shared.badgeType = u.badgeType;
+                            if (u.badgeColor != null) shared.badgeColor = u.badgeColor;
+                            if (shared.badgeColor == null && shared.badgeType != null) {
+                                String resolved = badgeColorFor(shared.badgeType);
+                                if (resolved != null) shared.badgeColor = resolved;
+                            }
+                            newMap.put(key, shared);
+                            mergedList.add(shared);
+                            publicNegativeAt.remove(key);
+                            publicFetchAt.put(key, now);
                         }
+                        this.leatherUsers = new CopyOnWriteArrayList<>(mergedList);
                         this.leatherUsersMap = newMap;
+                        com.leatherclient.mod.util.NametagBadge.invalidateAll();
                     }
                 }
             } catch (Exception e) {
@@ -1199,10 +1469,67 @@ public class LeatherNetworkClient {
     public List<FriendData> getFriends() { return friends; }
     public List<LeatherUserData> getLeatherUsers() { return leatherUsers; }
     
+    // Applies a USER_EQUIP patch to the lobby map, the public-profile cache, and (if it is us) our own profile.
+    // Missing fields leave existing values alone; badge colour is derived from the catalog when the event
+    // doesn't include one, so a cape-only event can never blank out someone's badge.
+    private void applyEquipUpdate(String who, boolean hasCape, String cape, String badge, String color) {
+        String key = who.toLowerCase(java.util.Locale.ROOT);
+        LeatherUserData user = leatherUsersMap.get(key);
+        applyEquipFields(user, hasCape, cape, badge, color);
+        publicNegativeAt.remove(key);
+        LeatherUserData pub = publicUsers.computeIfAbsent(key, k -> new LeatherUserData());
+        pub.name = who;
+        applyEquipFields(pub, hasCape, cape, badge, color);
+        if (pub.badgeColor == null && pub.badgeType != null) {
+            String resolved = badgeColorFor(pub.badgeType);
+            if (resolved != null) pub.badgeColor = resolved;
+        }
+        ProfileData p = profile;
+        if (p != null && p.name != null && p.name.equalsIgnoreCase(who)) {
+            if (hasCape) p.equippedBackPaper = cape;
+            if (badge != null) {
+                p.badgeType = badge;
+                if (color != null) p.badgeColor = color;
+                else {
+                    String resolved = badgeColorFor(badge);
+                    if (resolved != null) p.badgeColor = resolved;
+                }
+            } else if (color != null) {
+                p.badgeColor = color;
+            }
+            if (hasCape && capes != null) capes.equipped = cape;
+        }
+        // Start fetching the new cape texture immediately instead of waiting for the next render lookup.
+        com.leatherclient.mod.util.NametagBadge.invalidateAll();
+        if (hasCape && cape != null && !cape.isEmpty() && !"none".equalsIgnoreCase(cape)) {
+            com.leatherclient.mod.api.LeatherApi.getCapeTexture(cape);
+        }
+    }
+
+    private void applyEquipFields(LeatherUserData u, boolean hasCape, String cape, String badge, String color) {
+        if (u == null) return;
+        if (hasCape) u.equippedBackPaper = cape;
+        if (badge != null) {
+            u.badgeType = badge;
+            if (color != null) u.badgeColor = color;
+            else {
+                String resolved = badgeColorFor(badge);
+                if (resolved != null) u.badgeColor = resolved;
+            }
+        } else if (color != null) {
+            u.badgeColor = color;
+        }
+    }
+
     public LeatherUserData getUserData(String name) {
-        if (name == null) return null;
-        LeatherUserData exact = leatherUsersMap.get(name);
-        return exact != null ? exact : leatherUsersMap.get(name.toLowerCase());
+        if (name == null || name.isEmpty()) return null;
+        String key = name.toLowerCase(java.util.Locale.ROOT);
+        LeatherUserData lobby = leatherUsersMap.get(key);
+        if (lobby != null) return lobby;
+        LeatherUserData cached = publicUsers.get(key);
+        // Missing from lobby presence: resolve/cache via the public endpoint, keeping cached profiles warm.
+        requestPublicUser(name, key, cached != null ? 30_000L : 5_000L);
+        return cached;
     }
 
     public boolean isOfflineAccount(String playerName) {

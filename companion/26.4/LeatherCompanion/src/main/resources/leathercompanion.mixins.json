@@ -3,7 +3,6 @@
   "package": "com.leatherclient.mod.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "EntityRendererMixin",
     "AbstractClientPlayerEntityMixin",
     "ChatHudMixin",
     "ClientBrandRetrieverMixin",

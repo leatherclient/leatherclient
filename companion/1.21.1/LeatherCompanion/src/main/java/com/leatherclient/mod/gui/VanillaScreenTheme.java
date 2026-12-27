@@ -39,11 +39,12 @@ public final class VanillaScreenTheme {
         final ClickableWidget widget;
         final int index;
         final int baseX, baseY, baseW, baseH;
-        final boolean baseVisible;
-        final boolean baseActive;
+        boolean baseVisible;
+        boolean baseActive;
         boolean themeable;
         boolean userHidden;
         boolean suppressed;
+        boolean hiddenForced;
 
         Ref(ClickableWidget widget, int index) {
             this.widget = widget;
@@ -155,6 +156,7 @@ public final class VanillaScreenTheme {
             w.active = r.baseActive;
             r.suppressed = false;
             r.userHidden = false;
+            r.hiddenForced = false;
         }
     }
 
@@ -177,16 +179,28 @@ public final class VanillaScreenTheme {
         r.themeable = isThemeable(w) && !message(w).isEmpty();
         boolean hidden = LeatherConfig.isScreenWidgetHidden(activeId, r.index);
         r.userHidden = hidden;
-        // "Removed" elements are actually hidden: no ghost/disabled leftovers on the screen.
-        w.visible = r.baseVisible && !hidden;
+        // "Removed" elements are hidden; vanilla keeps owning visible/active while Leather UI is on.
         if (hidden) {
-            r.widget.active = false;
+            if (!r.hiddenForced) {
+                r.baseVisible = w.visible;
+                r.baseActive = w.active;
+                r.hiddenForced = true;
+            }
+            w.visible = false;
+            w.active = false;
             r.suppressed = false;
-            w.setAlpha(r.themeable ? 0f : 1f);
         } else {
-            if (!r.suppressed) w.active = r.baseActive;
-            w.setAlpha(r.themeable ? 0f : 1f);
+            if (r.hiddenForced) {
+                w.visible = r.baseVisible;
+                w.active = r.baseActive;
+                r.hiddenForced = false;
+            } else if (!r.suppressed) {
+                // Track vanilla-driven changes (Enable/Disable buttons, tab switches, etc.).
+                r.baseVisible = w.visible;
+                r.baseActive = w.active;
+            }
         }
+        w.setAlpha(r.themeable ? 0f : 1f);
     }
 
     // While the personalizer panel or mover is open, widgets are temporarily made inactive
@@ -195,6 +209,7 @@ public final class VanillaScreenTheme {
         for (Ref r : refs) {
             if (suppress) {
                 if (!r.userHidden && r.widget.active) {
+                    r.baseActive = true;
                     r.widget.active = false;
                     r.suppressed = true;
                 }
@@ -518,7 +533,7 @@ public final class VanillaScreenTheme {
             int x = w.getX(), y = w.getY(), ww = w.getWidth(), hh = w.getHeight();
             if (r.themeable) {
                 boolean hover = !panelOpen && !mover && mouseGX >= x && mouseGX < x + ww && mouseGY >= y && mouseGY < y + hh;
-                boolean enabled = r.baseActive && !LeatherConfig.isScreenWidgetHidden(activeId, r.index);
+                boolean enabled = w.active && !LeatherConfig.isScreenWidgetHidden(activeId, r.index);
                 int fill = !enabled ? 0xAA111113 : hover ? GLASS_HOVER : GLASS;
                 int border = !enabled ? 0x339A9AA2 : hover ? BORDER_HOVER : BORDER;
                 UiRender.roundedOutline(x, y, ww, hh, 5, 1, border, fill);

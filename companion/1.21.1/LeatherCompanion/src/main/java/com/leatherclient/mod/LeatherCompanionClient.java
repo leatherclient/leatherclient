@@ -83,6 +83,8 @@ public class LeatherCompanionClient implements ClientModInitializer {
             public void onEndTick(net.minecraft.client.MinecraftClient client) {
                 com.leatherclient.mod.util.FreezeWatchdog.beat();
                 com.leatherclient.mod.config.LeatherConfig.autosaveTick();
+                com.leatherclient.mod.network.LeatherNetworkClient ln = com.leatherclient.mod.network.LeatherNetworkClient.getInstance();
+                if (ln != null) ln.tickPresence();
                 if (System.getProperty("leather.selftest") != null && client.player != null) {
                     selfTestTicks++;
                     if (selfTestTicks == 40 && client.currentScreen == null) {
