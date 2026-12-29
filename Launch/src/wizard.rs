@@ -219,5 +219,9 @@ pub fn view<'a>(
             ..Default::default()
         })
         .clip(true);
-    iced::widget::opaque(container(card).center(Fill).style(theme::flat(Color { a: 0.6, ..Color::BLACK })))
+    let backdrop = container(space::horizontal())
+        .width(Fill)
+        .height(Fill)
+        .style(theme::flat(Color { a: 0.6, ..Color::BLACK }));
+    iced::widget::opaque(iced::widget::stack![backdrop, container(iced::widget::opaque(card)).center(Fill)])
 }

@@ -642,10 +642,11 @@ pub const SEMIBOLD: Font = Font { weight: Weight::Semibold, ..Font::with_name("N
 const VIOLET: Color = Color::from_rgb(0.655, 0.545, 0.980); // #a78bfa
 
 pub fn new_instance_card(_: &Theme) -> container::Style {
+    // No shadow: iced's tiny-skia backend redraws a quad's whole shadow outside the damage
+    // region on partial redraws, darkening the card towards black (iced-rs/iced#3503).
     container::Style {
         background: Some(Background::Color(Color::from_rgb(0.071, 0.071, 0.086))),
         border: Border { color: white(0.08), width: 1.0, radius: rad(14.0) },
-        shadow: iced::Shadow { color: Color { a: 0.6, ..Color::BLACK }, offset: iced::Vector::new(0.0, 24.0), blur_radius: 80.0 },
         ..Default::default()
     }
 }
@@ -805,7 +806,6 @@ pub fn progress_card(_: &Theme) -> container::Style {
     container::Style {
         background: Some(Background::Color(Color { r: 0.059, g: 0.059, b: 0.078, a: 0.92 })),
         border: Border { color: white(0.1), width: 1.0, radius: rad(12.0) },
-        shadow: iced::Shadow { color: Color { a: 0.4, ..Color::BLACK }, offset: iced::Vector::new(0.0, 8.0), blur_radius: 32.0 },
         ..Default::default()
     }
 }

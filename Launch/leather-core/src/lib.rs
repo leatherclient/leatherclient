@@ -452,6 +452,8 @@ pub struct LauncherSettings {
     pub embedded_instance_manager: bool,
     /// Hide the Overview tab in the Instance Manager.
     pub disable_instance_manager_overview: bool,
+    /// Show the two latest news cards on the Play home screen.
+    pub show_home_news: bool,
     /// Put the Instance Manager's instance header and Launch actions at the bottom.
     pub instance_manager_header_bottom: bool,
     pub appearance: Appearance,
@@ -608,6 +610,7 @@ impl Default for LauncherSettings {
             open_manager_on_launch: false,
             embedded_instance_manager: true,
             disable_instance_manager_overview: false,
+            show_home_news: true,
             instance_manager_header_bottom: false,
             appearance: Appearance::default(),
         }
@@ -987,6 +990,7 @@ pub fn set_settings(state: State<'_, AppState>, settings: LauncherSettings) -> R
         open_manager_on_launch: settings.open_manager_on_launch,
         embedded_instance_manager: settings.embedded_instance_manager,
         disable_instance_manager_overview: settings.disable_instance_manager_overview,
+        show_home_news: settings.show_home_news,
         instance_manager_header_bottom: settings.instance_manager_header_bottom,
         appearance: settings.appearance,
     };
@@ -4612,6 +4616,29 @@ pub fn emit_instance_status(app: &AppHandle, instance_id: &str, running: bool) {
         .ok();
 }
 
+fn read_log_lines<R: std::io::Read>(reader: R, mut on_line: impl FnMut(String)) {
+    use std::io::BufRead;
+    let mut reader = std::io::BufReader::new(reader);
+    let mut raw = Vec::new();
+    loop {
+        raw.clear();
+        match reader.read_until(b'\n', &mut raw) {
+            Ok(0) => break,
+            Ok(_) => {
+                if raw.last() == Some(&b'\n') {
+                    raw.pop();
+                    if raw.last() == Some(&b'\r') {
+                        raw.pop();
+                    }
+                }
+                on_line(String::from_utf8_lossy(&raw).into_owned());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+}
+
 // Batches a game process output stream (up to 50 lines, or every 100ms) before emitting, instead
 // of one event per line - stdout and stderr both need this identically, just with stderr lines
 // prefixed.
@@ -4623,19 +4650,15 @@ pub fn spawn_log_reader<R: std::io::Read + Send + 'static>(
     prefix: &'static str,
 ) {
     std::thread::spawn(move || {
-        use std::io::BufRead;
-        let reader = std::io::BufReader::new(reader);
         let mut batch = Vec::new();
         let mut last_emit = std::time::Instant::now();
-        for line in reader.lines() {
-            if let Ok(l) = line {
-                batch.push(format!("{}{}", prefix, l));
-                if batch.len() >= 50 || last_emit.elapsed().as_millis() > 100 {
-                    emit_instance_batch(&app, &buffer, &instance_id, std::mem::take(&mut batch));
-                    last_emit = std::time::Instant::now();
-                }
+        read_log_lines(reader, |line| {
+            batch.push(format!("{}{}", prefix, line));
+            if batch.len() >= 50 || last_emit.elapsed().as_millis() > 100 {
+                emit_instance_batch(&app, &buffer, &instance_id, std::mem::take(&mut batch));
+                last_emit = std::time::Instant::now();
             }
-        }
+        });
         if !batch.is_empty() {
             emit_instance_batch(&app, &buffer, &instance_id, batch);
         }
@@ -6851,4 +6874,42 @@ pub fn export_ui_zip(snapshots_dir: &Path, out_zip: &Path) -> Result<usize, Stri
         return Err("No snapshot PNGs found - capture the UI atlas first.".into());
     }
     Ok(count)
+}
+
+
+#[cfg(test)]
+mod log_reader_tests {
+    use super::read_log_lines;
+
+    struct FailingReader {
+        first: Option<&'static [u8]>,
+    }
+
+    impl std::io::Read for FailingReader {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if let Some(data) = self.first.take() {
+                let n = data.len().min(buf.len());
+                buf[..n].copy_from_slice(&data[..n]);
+                return Ok(n);
+            }
+            Err(std::io::Error::new(std::io::ErrorKind::Other, "terminal read failure"))
+        }
+    }
+
+    #[test]
+    fn keeps_reading_after_invalid_utf8_line() {
+        let mut lines = Vec::new();
+        read_log_lines(&b"before\n\xff\nafter\n"[..], |line| lines.push(line));
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0], "before");
+        assert!(lines[1].contains('\u{fffd}'));
+        assert_eq!(lines[2], "after");
+    }
+
+    #[test]
+    fn stops_on_terminal_read_failure() {
+        let mut lines = Vec::new();
+        read_log_lines(FailingReader { first: Some(b"before\n") }, |line| lines.push(line));
+        assert_eq!(lines, vec!["before".to_string()]);
+    }
 }

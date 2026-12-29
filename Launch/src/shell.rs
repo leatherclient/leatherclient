@@ -10,6 +10,8 @@ pub struct TitleBar<'a> {
     pub avatar: Option<&'a image::Handle>,
     pub badge: Option<&'static str>,
     pub logo: &'a image::Handle,
+    pub can_change_skin: bool,
+    pub can_open_accounts: bool,
 }
 
 pub fn titlebar<'a>(t: TitleBar<'a>) -> Element<'a, Message> {
@@ -28,14 +30,23 @@ pub fn titlebar<'a>(t: TitleBar<'a>) -> Element<'a, Message> {
             .into(),
     };
     let id = t.window;
-    let chip = button(
+    let mut chip = button(
         row![avatar, text(t.username.unwrap_or("No Account")).size(13).font(theme::BOLD)]
             .spacing(10)
             .align_y(Alignment::Center),
     )
     .padding([6, 12])
-    .style(theme::profile_chip)
-    .on_press(Message::OpenAccounts);
+    .style(theme::profile_chip);
+    if t.can_open_accounts {
+        chip = chip.on_press(Message::OpenAccounts);
+    }
+
+    let mut skin = button(icons::shirt(18.0, if t.can_change_skin { theme::TEXT } else { theme::TEXT_MUTED }))
+        .padding([8, 8])
+        .style(theme::profile_chip);
+    if t.can_change_skin {
+        skin = skin.on_press(Message::Skin(crate::skin::Msg::Open));
+    }
 
     let controls = window_controls(id);
 
@@ -43,7 +54,7 @@ pub fn titlebar<'a>(t: TitleBar<'a>) -> Element<'a, Message> {
         {
             let mut r = row![left, space::horizontal()].align_y(Alignment::Center);
             if t.account_chip {
-                r = r.push(chip).push(space::horizontal().width(24));
+                r = r.push(chip).push(space::horizontal().width(8)).push(skin).push(space::horizontal().width(24));
             }
             r.push(controls)
         },

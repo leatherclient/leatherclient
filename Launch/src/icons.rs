@@ -46,4 +46,7 @@ icon_fn!(image_off, "image-off");
 icon_fn!(image, "image");
 icon_fn!(sun, "sun");
 icon_fn!(sparkles, "sparkles");
+icon_fn!(shirt, "shirt");
 icon_fn!(chevron_left, "chevron-left");
+icon_fn!(star, "star");
+icon_fn!(pencil, "pencil");

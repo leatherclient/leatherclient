@@ -1,6 +1,6 @@
 //! Leather Network tab: Discord sign-in, terms consent, account transfer, and the cosmetic locker.
 use crate::{icons, smooth_scroll, theme, Message};
-use iced::widget::{button, column, container, image, responsive, row, scrollable, space, stack, text};
+use iced::widget::{button, column, container, image, mouse_area, responsive, row, scrollable, space, stack, text};
 use iced::{Alignment, Color, ContentFit, Element, Fill, Length};
 use leather_core::Account;
 use serde::Deserialize;
@@ -312,6 +312,11 @@ pub fn view<'a>(s: &'a State, active: Option<&'a Account>) -> Element<'a, Messag
     };
 
     let page = container(column![head, space::vertical().height(28), body].height(Fill)).padding([32, 40]).width(Fill).height(Fill);
+    let page: Element<'a, Message> = if s.tab == Tab::Shop && s.shop.filter_open {
+        mouse_area(page).on_press(Message::Shop(crate::shop::Msg::ToggleFilter)).into()
+    } else {
+        page.into()
+    };
     if s.avatar_menu {
         let menu = container(
             column![
@@ -323,7 +328,13 @@ pub fn view<'a>(s: &'a State, active: Option<&'a Account>) -> Element<'a, Messag
         .width(180)
         .padding(8)
         .style(theme::dropdown);
-        stack![page, container(menu).width(Fill).align_x(Alignment::End).padding(iced::Padding { top: 80.0, right: 40.0, ..Default::default() })].into()
+        let backdrop = mouse_area(container(space::horizontal()).width(Fill).height(Fill)).on_press(Message::Network(Msg::ToggleAvatarMenu));
+        stack![
+            page,
+            backdrop,
+            container(iced::widget::opaque(menu)).width(Fill).align_x(Alignment::End).padding(iced::Padding { top: 80.0, right: 40.0, ..Default::default() }),
+        ]
+        .into()
     } else {
         page.into()
     }
