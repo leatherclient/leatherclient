@@ -1336,6 +1336,7 @@ impl Launcher {
         let mut opts = leather_core::modrinth::SearchOptions::new("mod");
         opts.version = Some(target.version.clone());
         opts.loader = Some(if target.mod_loader == "leather" { "fabric".into() } else { target.mod_loader.clone() });
+        opts.limit = 42;
         Task::perform(
             async move {
                 tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
