@@ -380,6 +380,10 @@ impl State {
         self.skin.is_some() && (self.dragging || (self.target_yaw - self.yaw).abs() > 0.0005 || (self.target_pitch - self.pitch).abs() > 0.0005)
     }
 
+    pub fn modal_open(&self) -> bool {
+        self.pending.is_some() || self.renaming || self.confirm_delete
+    }
+
     fn pending_for_active(&self) -> Option<&SkinSave> {
         let key = self.account.as_ref().map(account_key)?;
         self.pending_save.as_ref().filter(|p| p.worn_account.as_deref() == Some(key.as_str()))
@@ -1194,7 +1198,12 @@ fn short_name(name: &str) -> String {
     }
 }
 
-pub fn view(s: &State) -> Element<'_, Message> {
+fn modal_overlay<'a>(t: f32, card: impl Into<Element<'a, Message>>, pad: u16) -> Element<'a, Message> {
+    let card = container(card.into()).padding(pad).style(theme::modal_card);
+    crate::anim::modal(t, crate::anim::backdrop(t, 0.7, None), card.into())
+}
+
+pub fn view(s: &State, t: f32) -> Element<'_, Message> {
     let account = s.account.as_ref().map_or("", |a| a.username.as_str());
     let model_pill = |label: &'static str, on: bool, model: Model| -> Element<'static, Message> {
         button(text(label).size(12).font(theme::MEDIUM))
@@ -1429,7 +1438,7 @@ pub fn view(s: &State) -> Element<'_, Message> {
         .style(theme::app_background)
         .into();
 
-    let dim = || theme::flat(Color { a: 0.7, ..Color::BLACK });
+
     let overlay: Option<Element<'_, Message>> = if let Some(p) = &s.pending {
         let preview: Element<'_, Message> = container(image(p.preview.clone()).width(130).height(195).content_fit(iced::ContentFit::Contain))
             .width(150)
@@ -1494,12 +1503,7 @@ pub fn view(s: &State) -> Element<'_, Message> {
         ]
         .spacing(18)
         .width(500);
-        Some(
-            container(container(modal).padding(24).style(theme::modal_card))
-                .center(Fill)
-                .style(dim())
-                .into(),
-        )
+        Some(modal_overlay(t, modal, 24))
     } else if s.renaming {
         let mut modal = column![
             text("Rename skin").size(18).font(theme::BOLD).color(theme::TEXT),
@@ -1532,12 +1536,7 @@ pub fn view(s: &State) -> Element<'_, Message> {
             .spacing(8)
             .align_y(Alignment::Center),
         );
-        Some(
-            container(container(modal).padding(22).style(theme::modal_card))
-                .center(Fill)
-                .style(dim())
-                .into(),
-        )
+        Some(modal_overlay(t, modal, 22))
     } else if s.confirm_delete {
         let name = selected_saved.map_or_else(|| "this skin".to_string(), |i| short_name(&i.name));
         let modal = column![
@@ -1559,12 +1558,7 @@ pub fn view(s: &State) -> Element<'_, Message> {
         ]
         .spacing(16)
         .width(380);
-        Some(
-            container(container(modal).padding(22).style(theme::modal_card))
-                .center(Fill)
-                .style(dim())
-                .into(),
-        )
+        Some(modal_overlay(t, modal, 22))
     } else {
         None
     };

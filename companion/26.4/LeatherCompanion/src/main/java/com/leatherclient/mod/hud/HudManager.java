@@ -5,7 +5,6 @@ import com.leatherclient.mod.hud.modules.*;
 import com.leatherclient.mod.util.RoundedUtil;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.DeltaTracker;
 
 import java.util.ArrayList;
 import java.util.List;

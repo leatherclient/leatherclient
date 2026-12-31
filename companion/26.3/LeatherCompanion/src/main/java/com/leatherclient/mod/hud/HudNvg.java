@@ -1,7 +1,5 @@
 package com.leatherclient.mod.hud;
 
-import com.leatherclient.mod.config.LeatherConfig;
-import com.leatherclient.mod.util.NanoVgRenderer;
 
 import java.util.ArrayList;
 import java.util.List;

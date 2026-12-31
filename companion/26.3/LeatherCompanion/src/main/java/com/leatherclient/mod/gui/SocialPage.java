@@ -4,7 +4,6 @@ import com.leatherclient.mod.network.LeatherNetworkClient;
 import com.leatherclient.mod.network.LeatherNetworkClient.FriendData;
 import com.leatherclient.mod.network.LeatherNetworkClient.InboxEntry;
 import com.leatherclient.mod.network.LeatherNetworkClient.MessageData;
-import com.leatherclient.mod.util.NanoVgRenderer;
 import com.leatherclient.mod.util.UiRender;
 import com.mojang.blaze3d.platform.InputConstants;
 

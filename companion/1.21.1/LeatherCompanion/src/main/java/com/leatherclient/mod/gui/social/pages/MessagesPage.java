@@ -7,7 +7,6 @@ import com.leatherclient.mod.network.LeatherNetworkClient.InboxEntry;
 import com.leatherclient.mod.network.LeatherNetworkClient.MessageData;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.text.Text;
 
 import java.util.List;
 

@@ -6,6 +6,8 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.option.GameOptions;
 import net.minecraft.client.option.KeyBinding;
 
+import java.util.List;
+
 public class KeystrokesModule extends HudModule {
 
     private static final java.util.Map<String, Integer> WIDTH_CACHE = new java.util.HashMap<>();
@@ -15,14 +17,33 @@ public class KeystrokesModule extends HudModule {
     }
 
     @Override
+    protected void defineOptions(List<Option> out) {
+        out.add(Option.stepper("size", "Key size", "Width and height of each key.", 20, 14, 30, 2, "px"));
+        out.add(Option.stepper("gap", "Key gap", "Space between keys.", 2, 1, 6, 1, "px"));
+        out.add(Option.toggle("mouse", "Show mouse buttons", "Draw LMB and RMB below WASD.", true));
+    }
+
+    private int keySize() {
+        return getOption("size");
+    }
+
+    private int keyGap() {
+        return getOption("gap");
+    }
+
+    private boolean showMouse() {
+        return getOption("mouse") != 0;
+    }
+
+    @Override
     public void render(DrawContext context, net.minecraft.client.render.RenderTickCounter tickCounter) {
         MinecraftClient client = MinecraftClient.getInstance();
         GameOptions options = com.leatherclient.bridge.RenderCompat.getOptions(client);
 
         int x = getX();
         int y = getY();
-        int size = 20;
-        int gap = 2;
+        int size = keySize();
+        int gap = keyGap();
 
         KeyBinding forward = (options != null) ? options.forwardKey : null;
         KeyBinding left = (options != null) ? options.leftKey : null;
@@ -31,16 +52,16 @@ public class KeystrokesModule extends HudModule {
         KeyBinding attack = (options != null) ? options.attackKey : null;
         KeyBinding use = (options != null) ? options.useKey : null;
 
-        // W, A, S, D
-        drawKey(context, forward, x + size + gap, y, size, "W");
-        drawKey(context, left, x, y + size + gap, size, "A");
-        drawKey(context, back, x + size + gap, y + size + gap, size, "S");
-        drawKey(context, right, x + (size + gap) * 2, y + size + gap, size, "D");
+        drawKey(context, forward, x + size + gap, y, size, size, "W");
+        drawKey(context, left, x, y + size + gap, size, size, "A");
+        drawKey(context, back, x + size + gap, y + size + gap, size, size, "S");
+        drawKey(context, right, x + (size + gap) * 2, y + size + gap, size, size, "D");
 
-        // Mouse buttons
-        int mouseWidth = (size * 3 + gap * 2 - gap) / 2;
-        drawKey(context, attack, x, y + (size + gap) * 2, mouseWidth, "LMB");
-        drawKey(context, use, x + mouseWidth + gap, y + (size + gap) * 2, mouseWidth, "RMB");
+        if (showMouse()) {
+            int mouseWidth = (size * 3 + gap * 2 - gap) / 2;
+            drawKey(context, attack, x, y + (size + gap) * 2, mouseWidth, size, "LMB");
+            drawKey(context, use, x + mouseWidth + gap, y + (size + gap) * 2, mouseWidth, size, "RMB");
+        }
     }
 
     @Override
@@ -48,14 +69,17 @@ public class KeystrokesModule extends HudModule {
         render(context, null);
     }
 
-    // Three 20px keys and two 2px gaps each way; keys draw themselves, so nothing reports this through drawBackground.
     @Override
-    public int boundsW() { return 64; }
+    public int boundsW() {
+        return keySize() * 3 + keyGap() * 2;
+    }
 
     @Override
-    public int boundsH() { return 64; }
+    public int boundsH() {
+        return showMouse() ? (keySize() + keyGap()) * 3 : (keySize() + keyGap()) * 2;
+    }
 
-    private void drawKey(DrawContext context, KeyBinding keyBinding, int x, int y, int width, String name) {
+    private void drawKey(DrawContext context, KeyBinding keyBinding, int x, int y, int width, int height, String name) {
         MinecraftClient client = MinecraftClient.getInstance();
         boolean pressed = com.leatherclient.bridge.KeyBindCompat.isPressed(keyBinding);
         if (!pressed) {
@@ -67,14 +91,16 @@ public class KeystrokesModule extends HudModule {
             else if ("RMB".equals(name)) pressed = com.leatherclient.bridge.InputCompat.isMouseDown(1);
         }
 
-        int bgColor = pressed ? 0x88FFFFFF : 0x88000000;
-        int textColor = pressed ? 0xFF000000 : 0xFFFFFFFF;
-
-        if (!com.leatherclient.mod.config.LeatherConfig.isSuperDuperFastMode()) {
-            com.leatherclient.bridge.RenderCompat.fill(context, x, y, x + width, y + 20, bgColor);
+        boolean backgrounds = !com.leatherclient.mod.config.LeatherConfig.isSuperDuperFastMode()
+                && com.leatherclient.mod.config.LeatherConfig.isHudBackgrounds() && getOption(OPT_BG) != 0;
+        int bgColor = styledBackgroundColor();
+        if (pressed) bgColor = (bgColor & 0xFF000000) | (~bgColor & 0xFFFFFF);
+        if (backgrounds) {
+            com.leatherclient.mod.util.RoundedUtil.drawRoundedRect(context, x, y, width, height, styledCornerRadius(), bgColor);
         }
 
         int textWidth = WIDTH_CACHE.computeIfAbsent(name, n -> com.leatherclient.bridge.RenderCompat.getStringWidth(client.textRenderer, n));
-        com.leatherclient.mod.util.TextUtil.drawTextWithShadow(context, client.textRenderer, name, x + (width - textWidth) / 2, y + 6, textColor);
+        drawStyledText(context, client.textRenderer, name, x + (width - textWidth) / 2, y + (height - 8) / 2,
+                pressed && backgrounds ? 0xFF000000 : 0xFFFFFFFF);
     }
 }

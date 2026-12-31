@@ -210,7 +210,7 @@ fn num(p: f64) -> String {
     if p.fract() == 0.0 { format!("{}", p as i64) } else { format!("{p}") }
 }
 
-pub fn view<'a>(s: &'a State, owned: &'a [String], balance: Option<i64>, images: &'a HashMap<String, image::Handle>) -> Element<'a, Message> {
+pub fn view<'a>(s: &'a State, owned: &'a [String], balance: Option<i64>, images: &'a HashMap<String, image::Handle>, menu_t: f32) -> Element<'a, Message> {
     if let Some(d) = &s.detail {
         return detail(s, d, owned, balance, images);
     }
@@ -341,7 +341,7 @@ pub fn view<'a>(s: &'a State, owned: &'a [String], balance: Option<i64>, images:
         page = column![stack![
             container(page),
             backdrop,
-            container(iced::widget::opaque(menu)).width(Fill).align_x(Alignment::End).padding(iced::Padding { top: 58.0, ..Default::default() }),
+            container(crate::anim::popup(menu_t, iced::widget::opaque(menu))).width(Fill).align_x(Alignment::End).padding(iced::Padding { top: 58.0, ..Default::default() }),
         ]];
     }
     page.into()

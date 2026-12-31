@@ -11,9 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(ParentElement.class)
 public interface ParentElementMixin {
 
-    // Raw intermediary name (remap=false): the mouseClicked descriptor changed between 1.21.1
-    // and 1.21.11, but the intermediary method id is the same. No target args so both match.
-    @Inject(method = "method_25402", at = @At("HEAD"), cancellable = true, require = 0, remap = false)
+    @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true, require = 0)
     default void leather$screenThemeClick(CallbackInfoReturnable<Boolean> cir) {
         if ((Object) this instanceof Screen screen && VanillaScreenTheme.shouldCaptureClick(screen)) {
             cir.setReturnValue(true);

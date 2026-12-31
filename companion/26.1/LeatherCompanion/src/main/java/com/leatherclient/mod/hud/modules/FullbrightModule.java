@@ -4,6 +4,8 @@ import com.leatherclient.mod.hud.HudModule;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
+import java.util.List;
+
 public class FullbrightModule extends HudModule {
 
     @Override
@@ -12,6 +14,11 @@ public class FullbrightModule extends HudModule {
 
     public FullbrightModule() {
         super("Fullbright", 0, 0); 
+    }
+
+    @Override
+    protected void defineOptions(List<Option> out) {
+        out.add(Option.stepper("level", "Brightness", "Gamma strength while active.", 100, 10, 100, 10, "%"));
     }
 
     @Override
@@ -26,7 +33,7 @@ public class FullbrightModule extends HudModule {
             if (originalGamma == null) {
                 originalGamma = com.leatherclient.bridge.RenderCompat.getGamma(client);
             }
-            com.leatherclient.bridge.RenderCompat.setGamma(client, 1.0); // 26.x caps Brightness at 1.0
+            com.leatherclient.bridge.RenderCompat.setGamma(client, getOption("level") / 100.0);
         } else {
             if (originalGamma != null) {
                 com.leatherclient.bridge.RenderCompat.setGamma(client, originalGamma);

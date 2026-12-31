@@ -20,7 +20,7 @@ impl std::fmt::Display for Sort {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Sort::Played => "Recently played",
-            Sort::Name => "Name (A–Z)",
+            Sort::Name => "Name (A-Z)",
             Sort::Version => "Version",
         })
     }

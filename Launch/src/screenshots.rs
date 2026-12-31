@@ -1,7 +1,7 @@
 //! Screenshots tab: captures from every instance, grouped by day, with an instance filter, sort order,
 //! search, and a lightbox viewer (next / previous, open, show in folder, copy, delete).
 use crate::{icons, smooth_scroll, theme, Message};
-use iced::widget::{button, column, container, image, mouse_area, pick_list, responsive, row, scrollable, space, stack, text, text_input};
+use iced::widget::{button, column, container, image, pick_list, responsive, row, scrollable, space, stack, text, text_input};
 use iced::{Alignment, Color, ContentFit, Element, Fill, Length};
 use leather_core::{Instance, ScreenshotInfo};
 use std::path::{Path, PathBuf};
@@ -44,6 +44,8 @@ pub struct State {
     /// Path of the screenshot open in the lightbox.
     pub viewer: Option<String>,
     pub notice: Option<String>,
+    /// Entrance progress for the inline notice.
+    pub notice_anim: crate::anim::Ease,
 }
 
 impl Default for State {
@@ -62,6 +64,7 @@ impl Default for State {
             oldest_first: false,
             viewer: None,
             notice: None,
+            notice_anim: Default::default(),
         }
     }
 }
@@ -476,13 +479,14 @@ pub fn view<'a>(s: &'a State, instances: &'a [Instance]) -> Element<'a, Message>
 
     let mut col = column![header, space::vertical().height(20), toolbar].height(Fill);
     if let Some(n) = s.notice.as_ref().or((!s.error.is_empty() && !s.images.is_empty()).then_some(&s.error)) {
-        col = col.push(space::vertical().height(10)).push(
-            row![
-                text(n.as_str()).size(13).color(theme::TEXT_MUTED).width(Fill),
-                button(icons::x(14.0, theme::TEXT_MUTED)).padding(4).style(theme::plain_icon_button).on_press(m(Msg::DismissNotice)),
-            ]
-            .align_y(Alignment::Center),
-        );
+        let t = s.notice_anim.eased();
+        let notice: Element<'a, Message> = row![
+            text(n.as_str()).size(13).color(Color { a: t, ..theme::TEXT_MUTED }).width(Fill),
+            button(icons::x(14.0, theme::TEXT_MUTED)).padding(4).style(theme::plain_icon_button).on_press(m(Msg::DismissNotice)),
+        ]
+        .align_y(Alignment::Center)
+        .into();
+        col = col.push(space::vertical().height(10)).push(crate::anim::slide_in(t, 16.0, notice));
     }
     container(col.push(body)).padding(iced::Padding { top: 36.0, right: 40.0, bottom: 0.0, left: 40.0 }).width(Fill).height(Fill).into()
 }
@@ -514,7 +518,7 @@ fn nav_arrow<'a>(next: bool, enabled: bool) -> Element<'a, Message> {
 }
 
 /// Full-window lightbox for the open screenshot. Arrow keys step, Escape closes (see `subscription`).
-pub fn lightbox<'a>(s: &'a State, instances: &'a [Instance]) -> Option<Element<'a, Message>> {
+pub fn lightbox<'a>(s: &'a State, instances: &'a [Instance], t: f32) -> Option<Element<'a, Message>> {
     let path = s.viewer.as_ref()?;
     let pos_in_visible = s.visible_indices.iter().position(|&i| s.cached.get(i).is_some_and(|c| &c.info.path == path));
     let shot = pos_in_visible
@@ -564,9 +568,7 @@ pub fn lightbox<'a>(s: &'a State, instances: &'a [Instance]) -> Option<Element<'
     if let Some(n) = &s.notice {
         content = content.push(container(text(n.as_str()).size(13).color(theme::TEXT_MUTED)).center_x(Fill));
     }
-    let backdrop = mouse_area(
-        container(space::horizontal()).width(Fill).height(Fill).style(theme::flat(Color { a: 0.92, ..Color::BLACK })),
-    )
-    .on_press(Message::Shots(Msg::Close));
-    Some(iced::widget::opaque(iced::widget::stack![backdrop, container(content).padding(24).width(Fill).height(Fill)]).into())
+    let backdrop = crate::anim::backdrop(t, 0.92, Some(Message::Shots(Msg::Close)));
+    let card: Element<'a, Message> = container(content).padding(24).width(Fill).height(Fill).into();
+    Some(crate::anim::modal(t, backdrop, card))
 }

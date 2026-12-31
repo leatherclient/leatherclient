@@ -4,6 +4,8 @@ import com.leatherclient.mod.hud.HudModule;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
+import java.util.List;
+
 public class CrosshairModule extends HudModule {
 
     @Override
@@ -17,10 +19,14 @@ public class CrosshairModule extends HudModule {
         super("Custom Crosshair", 0, 0); // Position is always center, x/y ignored
         resetToDefault();
     }
+
+    @Override
+    protected void defineOptions(List<Option> out) {
+        out.add(Option.toggle("attack", "Attack indicator", "Show the vanilla attack cooldown bar under the crosshair.", true));
+    }
     
     public void resetToDefault() {
         grid = new boolean[7][7];
-        // Initialize a default simple crosshair
         grid[3][1] = true;
         grid[3][2] = true;
         
@@ -63,6 +69,7 @@ public class CrosshairModule extends HudModule {
     // The game draws its attack indicator inside the crosshair method we cancel, so it's drawn here instead, in the
     // same place. Plain fills, because the sprite calls differ between versions.
     private void drawAttackIndicator(GuiGraphicsExtractor context, Minecraft client, int cx, int cy) {
+        if (getOption("attack") == 0) return;
         if (client.player == null || !client.options.getCameraType().isFirstPerson()) return;
         if (client.options.attackIndicator().get() != net.minecraft.client.AttackIndicatorStatus.CROSSHAIR) return;
         float progress = client.player.getAttackStrengthScale(0f);

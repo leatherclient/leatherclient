@@ -3,11 +3,141 @@
 //! is only subscribed while something is busy or still fading (see `Launcher::subscription`), so an idle
 //! launcher never redraws on a timer.
 use iced::time::Instant;
-use iced::widget::{column, container, progress_bar, row, space, text};
+use iced::widget::{column, container, mouse_area, progress_bar, row, space, text};
 use iced::{Background, Color, Element, Fill, FillPortion, Theme};
 
 /// 30 fps is smooth enough for a bar and cheap on the software renderer.
 pub const FRAME: std::time::Duration = std::time::Duration::from_millis(33);
+/// Page switches ease over ~160ms, so tick those at 60 fps.
+pub const SMOOTH_FRAME: std::time::Duration = std::time::Duration::from_millis(16);
+/// How long the incoming page takes to fade in and rise into place.
+const PAGE_SECONDS: f32 = 0.16;
+const PAGE_RISE: f32 = 8.0;
+
+/// Fade-and-rise for main-window page switches. Idle when no switch is running, so the launcher
+/// never redraws on a timer between page changes.
+#[derive(Debug, Clone, Default)]
+pub struct Ease {
+    active: bool,
+    t: f32,
+    last: Option<Instant>,
+}
+
+impl Ease {
+    pub fn start(&mut self) {
+        if !crate::theme::animations() {
+            self.active = false;
+            self.last = None;
+            return;
+        }
+        self.active = true;
+        self.t = 0.0;
+        self.last = None;
+    }
+
+    pub fn active(&self) -> bool {
+        self.active
+    }
+
+    pub fn tick(&mut self, now: Instant) {
+        if !self.active {
+            return;
+        }
+        if !crate::theme::animations() {
+            self.active = false;
+            self.last = None;
+            return;
+        }
+        let dt = self.last.map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32().min(0.1));
+        self.last = Some(now);
+        self.t = (self.t + dt / PAGE_SECONDS).min(1.0);
+        if self.t >= 1.0 {
+            self.active = false;
+            self.last = None;
+        }
+    }
+
+    /// Eased progress, 0 at the start and 1 once settled.
+    pub fn eased(&self) -> f32 {
+        if self.active { 1.0 - (1.0 - self.t).powi(3) } else { 1.0 }
+    }
+
+    /// Wraps the page body: the incoming page fades in from the app background while rising a few
+    /// pixels. Only wraps while a switch is active, so an idle page costs nothing.
+    // shortcut: fade-from-backdrop + top-padding rise (no old-page crossfade or true transform);
+    // iced 0.14 has no opacity/translation layer. Upgrade to a custom widget if that polish matters.
+    pub fn wrap<'a, M: 'a>(&self, body: Element<'a, M>) -> Element<'a, M> {
+        if !self.active {
+            return body;
+        }
+        let eased = self.eased();
+        let alpha = 1.0 - eased;
+        let rise = PAGE_RISE * alpha;
+        let shifted: Element<'a, M> = container(body)
+            .width(Fill)
+            .height(Fill)
+            .padding(iced::Padding { top: rise, ..Default::default() })
+            .into();
+        let veil: Element<'a, M> = container(space::horizontal())
+            .width(Fill)
+            .height(Fill)
+            .style(move |t: &Theme| {
+                let mut s = crate::theme::app_background(t);
+                s.background = s.background.map(|b| fade(b, alpha));
+                s
+            })
+            .into();
+        iced::widget::stack![shifted, veil].into()
+    }
+}
+
+/// Dimmed overlay behind a modal, fading in with `t`; catches clicks when `dismiss` is set.
+pub fn backdrop<'a>(t: f32, alpha: f32, dismiss: Option<crate::Message>) -> Element<'a, crate::Message> {
+    let layer = mouse_area(
+        container(space::horizontal())
+            .width(Fill)
+            .height(Fill)
+            .style(move |_| container::Style {
+                background: Some(Color { a: alpha * t, ..Color::BLACK }.into()),
+                ..Default::default()
+            }),
+    );
+    match dismiss {
+        Some(msg) => layer.on_press(msg).into(),
+        None => layer.into(),
+    }
+}
+
+/// Center a modal card over `backdrop`, settling it from 14px below at 3% scale. Keeps the float
+/// wrapper at rest too so widget state (text focus, scroll) survives the end of the animation.
+pub fn modal<'a, M: 'a>(t: f32, backdrop: Element<'a, M>, card: Element<'a, M>) -> Element<'a, M> {
+    let k = (1.0 - t).max(0.0);
+    let dy = k * 14.0;
+    let scale = 1.0 + k * 0.03;
+    let card = iced::widget::float(container(card).center(Fill))
+        .scale(scale)
+        .translate(move |_, _| iced::Vector::new(0.0, dy));
+    iced::widget::opaque(iced::widget::stack![backdrop, card])
+}
+
+/// Pop a dropdown menu in from 8px below at 4% scale.
+pub fn popup<'a, M: 'a>(t: f32, menu: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    let k = (1.0 - t).max(0.0);
+    let dy = k * 8.0;
+    let scale = 1.0 + k * 0.04;
+    iced::widget::float(menu)
+        .scale(scale)
+        .translate(move |_, _| iced::Vector::new(0.0, dy))
+        .into()
+}
+
+/// Slide a toast element in from `dx` pixels to the right; pair with colour alpha for fades.
+pub fn slide_in<'a, M: 'a>(t: f32, dx: f32, el: Element<'a, M>) -> Element<'a, M> {
+    let dx = dx * (1.0 - t).max(0.0);
+    iced::widget::float(el)
+        .translate(move |_, _| iced::Vector::new(dx, 0.0))
+        .into()
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct Progress {
@@ -181,4 +311,23 @@ pub fn card<'a, M: 'a>(p: &Progress, installing: bool, message: &'a str, busy: b
     .style(card_style(a));
     let slide = 20.0 * (1.0 - p.eased());
     container(card).width(Fill).align_x(iced::Alignment::End).padding(iced::Padding { top: 64.0, right: 24.0 - slide, ..Default::default() }).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_switch_eases_and_settles() {
+        let mut s = Ease { active: true, t: 0.0, last: None };
+        let t0 = Instant::now();
+        s.tick(t0);
+        assert!(s.active());
+        s.tick(t0 + std::time::Duration::from_millis(80));
+        let mid = s.eased();
+        assert!(s.active() && mid > 0.0 && mid < 1.0);
+        s.tick(t0 + std::time::Duration::from_millis(160));
+        assert!(!s.active());
+        assert_eq!(s.eased(), 1.0);
+    }
 }

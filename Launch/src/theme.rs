@@ -4,7 +4,6 @@ use crate::play::LaunchState;
 use iced::font::Weight;
 use iced::{border, Background, Border, Color, Font, Theme};
 
-pub const BG: Color = Color::from_rgb(0.0, 0.0, 0.0);
 pub const TEXT: Color = Color::WHITE;
 pub const TEXT_MUTED: Color = Color::from_rgb(0.545, 0.545, 0.545); // #8b8b8b
 pub const BRAND: Color = Color::from_rgb(0.851, 0.604, 0.306); // #d99a4e
@@ -807,14 +806,6 @@ pub fn progress_card(_: &Theme) -> container::Style {
         background: Some(Background::Color(Color { r: 0.059, g: 0.059, b: 0.078, a: 0.92 })),
         border: Border { color: white(0.1), width: 1.0, radius: rad(12.0) },
         ..Default::default()
-    }
-}
-
-pub fn progress(_: &Theme) -> iced::widget::progress_bar::Style {
-    iced::widget::progress_bar::Style {
-        background: Background::Color(white(0.1)),
-        bar: Background::Gradient(iced::gradient::Linear::new(std::f32::consts::FRAC_PI_2).add_stop(0.0, Color::from_rgb(0.655, 0.545, 0.980)).add_stop(1.0, Color::from_rgb(0.506, 0.549, 0.973)).into()),
-        border: rounded(3.0),
     }
 }
 

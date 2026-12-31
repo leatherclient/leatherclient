@@ -3,9 +3,7 @@ package com.leatherclient.mod.gui;
 import com.leatherclient.mod.dcp.DcpClient;
 import com.leatherclient.mod.dcp.DcpLink;
 import com.leatherclient.mod.util.UiRender;
-import org.lwjgl.PointerBuffer;
 import com.mojang.blaze3d.platform.InputConstants;
-import org.lwjgl.system.MemoryStack;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;

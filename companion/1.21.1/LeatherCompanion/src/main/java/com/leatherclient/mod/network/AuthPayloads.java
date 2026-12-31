@@ -3,7 +3,6 @@ package com.leatherclient.mod.network;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.network.codec.PacketCodec;
 import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
 
 public class AuthPayloads {
     public static final class AuthReqPayload implements CustomPayload {

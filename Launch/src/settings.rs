@@ -1,6 +1,6 @@
 //! Settings tab: sub-nav plus the Accounts panel (list, Microsoft / offline sign-in, remove).
 use crate::{icons, theme, Message};
-use iced::widget::{button, column, container, image, mouse_area, row, scrollable, slider, space, text, text_input, toggler};
+use iced::widget::{button, column, container, image, row, scrollable, slider, space, text, text_input, toggler};
 use iced::{Alignment, Color, Element, Fill, Length};
 use leather_core::{Account, Appearance, LauncherSettings};
 use std::collections::HashMap;
@@ -65,7 +65,7 @@ pub struct View<'a> {
     pub avatars: &'a HashMap<String, image::Handle>,
     pub polling_msa: bool,
     pub prefs: &'a LauncherSettings,
-    pub saved: bool,
+    pub saved_t: f32,
     pub log_text: &'a str,
     pub log_path: &'a str,
     pub launcher_dir: &'a str,
@@ -142,8 +142,13 @@ fn toggle_row<'a>(title: &'a str, blurb: &'a str, on: bool, edit: fn(bool) -> Ed
     card(switch_line(title, blurb, toggler(on).on_toggle(move |v| Message::Edit(edit(v))).size(20).style(theme::switch).into()), [20, 28])
 }
 
-fn saved_indicator<'a>(saved: bool) -> Element<'a, Message> {
-    text("Saved").size(14).color(Color { a: if saved { 1.0 } else { 0.0 }, ..theme::GREEN }).into()
+fn saved_indicator<'a>(t: f32) -> Element<'a, Message> {
+    let label = text("Saved").size(14).color(Color { a: t, ..theme::GREEN });
+    if t <= 0.0 {
+        label.into()
+    } else {
+        crate::anim::slide_in(t, 16.0, label.into())
+    }
 }
 
 fn java_page<'a>(v: &View<'a>) -> Element<'a, Message> {
@@ -165,7 +170,7 @@ fn java_page<'a>(v: &View<'a>) -> Element<'a, Message> {
                     text(format!("{gb:.1} GB")).size(22).font(theme::BOLD).color(theme::TEXT),
                 ]
                 .align_y(Alignment::Center),
-                text("4–6 GB suits most modded setups. More is not faster - oversized heaps make garbage collection pauses worse.")
+                text("4-6 GB suits most modded setups. More is not faster - oversized heaps make garbage collection pauses worse.")
                     .size(13)
                     .color(theme::TEXT_MUTED),
                 space::vertical().height(4),
@@ -197,7 +202,7 @@ fn java_page<'a>(v: &View<'a>) -> Element<'a, Message> {
             32,
         ),
         toggle_row("Hacker mode", "Become mrrobot", v.prefs.hacker_mode, Edit::Hacker),
-        saved_indicator(v.saved),
+        saved_indicator(v.saved_t),
     ]
     .spacing(24)
     .into()
@@ -424,7 +429,7 @@ fn launcher_page<'a>(v: &View<'a>) -> Element<'a, Message> {
         [20, 28],
     );
 
-    column![behaviour, appearance, companion_card(a, gap), saved_indicator(v.saved)].spacing(16).into()
+    column![behaviour, appearance, companion_card(a, gap), saved_indicator(v.saved_t)].spacing(16).into()
 }
 
 fn companion_card<'a>(a: &Appearance, gap: f32) -> Element<'a, Message> {
@@ -994,20 +999,13 @@ pub fn view<'a>(v: View<'a>) -> Element<'a, Message> {
 
 /// Centered dialog on a dimmed backdrop; swallows clicks so the page underneath stays inert.
 /// Clicking the backdrop emits `dismiss` when set.
-pub fn modal<'a>(content: impl Into<Element<'a, Message>>, dismiss: Option<Message>) -> Element<'a, Message> {
-    let backdrop = container(space::horizontal())
-        .width(Fill)
-        .height(Fill)
-        .style(theme::flat(Color { a: 0.8, ..Color::BLACK }));
-    let mut backdrop = mouse_area(backdrop);
-    if let Some(msg) = dismiss {
-        backdrop = backdrop.on_press(msg);
-    }
+pub fn modal<'a>(content: impl Into<Element<'a, Message>>, dismiss: Option<Message>, t: f32) -> Element<'a, Message> {
+    let backdrop = crate::anim::backdrop(t, 0.8, dismiss);
     let card = iced::widget::opaque(container(container(content.into()).style(theme::modal_card).padding(32).max_width(640)));
-    iced::widget::opaque(iced::widget::stack![backdrop, container(card).center(Fill)])
+    crate::anim::modal(t, backdrop, card)
 }
 
-pub fn msa_modal<'a>(code: &'a leather_core::DeviceCodeResponse, copied: bool) -> Element<'a, Message> {
+pub fn msa_modal<'a>(code: &'a leather_core::DeviceCodeResponse, copied: bool, copied_t: f32, t: f32) -> Element<'a, Message> {
     modal(
         column![
             text("Microsoft Login").size(24).font(theme::BOLD).color(theme::TEXT),
@@ -1015,7 +1013,7 @@ pub fn msa_modal<'a>(code: &'a leather_core::DeviceCodeResponse, copied: bool) -
             container(
                 row![
                     text(code.user_code.as_str()).size(32).font(theme::BOLD).color(theme::TEXT),
-                    button(if copied { icons::check_circle(18.0, theme::GREEN) } else { icons::copy(18.0, theme::TEXT) })
+                    button(if copied { icons::check_circle(18.0, Color { a: copied_t, ..theme::GREEN }) } else { icons::copy(18.0, theme::TEXT) })
                         .padding(6)
                         .style(theme::plain_icon_button)
                         .on_press(Message::CopyCode(code.user_code.clone())),
@@ -1039,6 +1037,7 @@ pub fn msa_modal<'a>(code: &'a leather_core::DeviceCodeResponse, copied: bool) -
         .spacing(20)
         .align_x(Alignment::Center),
         Some(Message::CancelMicrosoft),
+        t,
     )
 }
 
@@ -1058,7 +1057,7 @@ pub struct Prompt {
     pub text: String,
 }
 
-pub fn prompt_modal<'a>(p: &'a Prompt) -> Element<'a, Message> {
+pub fn prompt_modal<'a>(p: &'a Prompt, t: f32) -> Element<'a, Message> {
     modal(
         column![
             text(p.title).size(20).font(theme::BOLD).color(theme::TEXT),
@@ -1082,11 +1081,12 @@ pub fn prompt_modal<'a>(p: &'a Prompt) -> Element<'a, Message> {
         .spacing(14)
         .width(380),
         Some(Message::PromptCancel),
+        t,
     )
 }
 
 
-pub fn confirm_modal<'a>(message: &'a str, yes_label: &'a str) -> Element<'a, Message> {
+pub fn confirm_modal<'a>(message: &'a str, yes_label: &'a str, t: f32) -> Element<'a, Message> {
     modal(
         column![
             text(message).size(16).color(theme::TEXT),
@@ -1102,10 +1102,11 @@ pub fn confirm_modal<'a>(message: &'a str, yes_label: &'a str) -> Element<'a, Me
         .spacing(18)
         .width(380),
         Some(Message::ConfirmNo),
+        t,
     )
 }
 
-pub fn notice_modal<'a>(message: &'a str) -> Element<'a, Message> {
+pub fn notice_modal<'a>(message: &'a str, t: f32) -> Element<'a, Message> {
     modal(
         column![
             text(message).size(16).color(theme::TEXT),
@@ -1114,6 +1115,7 @@ pub fn notice_modal<'a>(message: &'a str) -> Element<'a, Message> {
         .spacing(18)
         .width(380),
         Some(Message::DismissNotice),
+        t,
     )
 }
 
@@ -1123,6 +1125,7 @@ pub fn security_notice_modal<'a>(
     notice: &'a leather_core::updater::SecurityNotice,
     installing: bool,
     err: Option<&'a str>,
+    t: f32,
 ) -> Element<'a, Message> {
     let icon_handle = LEATHERTRUST_ICON
         .get_or_init(|| iced::widget::image::Handle::from_bytes(include_bytes!("../assets/leathertrust.png").as_slice()))
@@ -1307,13 +1310,6 @@ pub fn security_notice_modal<'a>(
                 ..Default::default()
             }),
     );
-    let backdrop = container(space::horizontal())
-        .width(Fill)
-        .height(Fill)
-        .style(|_| container::Style {
-            background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.76).into()),
-            ..Default::default()
-        });
-
-    iced::widget::opaque(iced::widget::stack![backdrop, container(card).center(Fill)])
+    let backdrop = crate::anim::backdrop(t, 0.76, None);
+    crate::anim::modal(t, backdrop, card)
 }

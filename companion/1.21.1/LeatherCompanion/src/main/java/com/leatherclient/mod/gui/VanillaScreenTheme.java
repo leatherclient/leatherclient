@@ -3,11 +3,9 @@ package com.leatherclient.mod.gui;
 import com.leatherclient.mod.config.LeatherConfig;
 import com.leatherclient.mod.util.UiIcons;
 import com.leatherclient.mod.util.UiRender;
-import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.Element;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.TitleScreen;
 import net.minecraft.client.gui.widget.ClickableWidget;
 
 import java.util.ArrayList;
@@ -87,19 +85,7 @@ public final class VanillaScreenTheme {
     private static final String GLASS_DRAW = null; // unused
 
     public static boolean shouldTheme(Screen screen) {
-        if (disabled || screen == null || screen.width <= 0 || screen.height <= 0) return false;
-        // Runtime class names are intermediary ids, so use real instanceof checks (not string names).
-        if (screen instanceof TitleScreen || screen instanceof LeatherMenuScreen) return false;
-        if (screen instanceof net.minecraft.client.gui.screen.ingame.HandledScreen) return false;
-        if (screen instanceof net.minecraft.client.gui.screen.ingame.BookEditScreen
-                || screen instanceof net.minecraft.client.gui.screen.ChatScreen
-                || screen instanceof net.minecraft.client.gui.screen.SleepingChatScreen
-                || screen instanceof net.minecraft.client.gui.screen.DeathScreen) return false;
-        if (screen instanceof net.minecraft.client.gui.screen.option.ControlsOptionsScreen
-                || screen instanceof net.minecraft.client.gui.screen.option.KeybindsScreen
-                || screen instanceof net.minecraft.client.gui.screen.option.AccessibilityOptionsScreen
-                || screen instanceof net.minecraft.client.gui.screen.option.MouseOptionsScreen) return false;
-        return true;
+        return false;
     }
 
     private static boolean in(float mx, float my, int x, int y, int w, int h) {
@@ -493,7 +479,6 @@ public final class VanillaScreenTheme {
     // Called from ScreenMixin at the tail of Screen.renderBackground (after vanilla's background,
     // before the screen's widgets are drawn) so the image sits behind labels and text fields.
     public static void renderBackgroundImage(DrawContext context, Screen screen) {
-        if (!shouldTheme(screen)) return;
         String id = screen.getClass().getName();
         if (!LeatherConfig.isScreenLeatherUi(id)) return;
         String path = LeatherConfig.getScreenBackground(id);
@@ -632,16 +617,6 @@ public final class VanillaScreenTheme {
         if (hover) track = MenuTheme.mix(track, 0xFFFFFFFF, 0.10f);
         UiRender.roundedRect(x, y, sw, sh, sh / 2f, track);
         int knob = 10;
-        int kx = Math.round(x + 2 + (on ? sw - knob - 4 : 0));
-        UiRender.roundedRect(kx, y + 2, knob, knob, knob / 2f, on ? 0xFF18181B : 0xFFA8A8B0);
-    }
-
-    private static void toggleSwitch(int x, int y, boolean on, boolean hover) {
-        int sw = 24, sh = 12;
-        int track = on ? 0xFFD9D9DF : 0xFF333338;
-        if (hover) track = MenuTheme.mix(track, 0xFFFFFFFF, 0.10f);
-        UiRender.roundedRect(x, y, sw, sh, sh / 2f, track);
-        int knob = 8;
         int kx = Math.round(x + 2 + (on ? sw - knob - 4 : 0));
         UiRender.roundedRect(kx, y + 2, knob, knob, knob / 2f, on ? 0xFF18181B : 0xFFA8A8B0);
     }

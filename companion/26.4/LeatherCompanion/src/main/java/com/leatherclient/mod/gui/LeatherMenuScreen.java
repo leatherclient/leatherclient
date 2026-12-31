@@ -3,13 +3,10 @@ package com.leatherclient.mod.gui;
 import com.leatherclient.mod.hud.HudManager;
 import com.leatherclient.mod.hud.HudModule;
 import com.leatherclient.mod.hud.modules.CrosshairModule;
-import com.leatherclient.mod.hud.modules.ZoomModule;
 import com.leatherclient.mod.config.LeatherConfig;
 import com.leatherclient.mod.util.RoundedUtil;
 import com.leatherclient.mod.util.UiRender;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
 import com.mojang.blaze3d.platform.InputConstants;
 
 import java.util.ArrayList;
@@ -55,6 +52,26 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
     private final java.util.Map<HudModule, int[]> editorBoxes = new java.util.HashMap<>();
     private HudModule customizingModule = null;
     private boolean listeningForKeybind = false;
+    private final java.util.List<OptionHit> optionHits = new java.util.ArrayList<>();
+    private String expandedColorKey = null;
+    private OptionHit draggingColorHit = null;
+    private int crosshairGridX, crosshairGridY, crosshairControlsX;
+
+    private static final class OptionHit {
+        final HudModule module;
+        final HudModule.Option option;
+        final int x, y, w, h, action; // 0 = row, 1 = minus, 2 = plus, 10+R/G/B = colour slider
+
+        OptionHit(HudModule module, HudModule.Option option, int x, int y, int w, int h, int action) {
+            this.module = module;
+            this.option = option;
+            this.x = x;
+            this.y = y;
+            this.w = w;
+            this.h = h;
+            this.action = action;
+        }
+    }
 
     private boolean isEditingHud = false;
     private boolean isEditingBadge = false;
@@ -85,6 +102,9 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
 
     public LeatherMenuScreen() {
         super("Leather Client");
+        // The click that opened this screen is still held: start as already-down so it doesn't click again.
+        wasMouseDown = com.leatherclient.bridge.InputCompat.isMouseDown(0);
+        wasRightMouseDown = com.leatherclient.bridge.InputCompat.isMouseDown(1);
     }
 
     // Lets chat-notification clicks (e.g. "Reply") jump straight to a tab instead of Mods.
@@ -100,7 +120,7 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
 
     public void playtestSetEditingHud(boolean editing) {
         isEditingHud = editing;
-        HudManager.suppressLive = editing;
+        HudManager.suppressLive = true;
     }
 
     // 26.4 has no GLFW key names; InputConstants knows the display name of every key code.
@@ -117,10 +137,14 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
         if (tab == TAB_SCREENSHOTS && activeTab != TAB_SCREENSHOTS) screenshotsPage.opened();
         activeTab = tab;
         customizingModule = null;
+        expandedColorKey = null;
+        draggingColorHit = null;
     }
 
     private void openModuleSettings(HudModule module) {
         customizingModule = module;
+        expandedColorKey = null;
+        draggingColorHit = null;
         settingsScroll.reset();
     }
 
@@ -255,7 +279,7 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
         lastMouseY = mouseY;
         lastDelta = delta;
 
-        HudManager.suppressLive = isEditingHud;
+        HudManager.suppressLive = true; // live HUD stays hidden behind the menu; reset in removed()
         if (isEditingHud) renderEditorPreviews(context);
         if (isEditingBadge) badgeEditor.renderGame(context, uiScale, vw(), vh());
 
@@ -770,15 +794,6 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
         }
     }
 
-    private static int parseHex(String hex, int fallback) {
-        if (hex == null || hex.isEmpty()) return fallback;
-        try {
-            return 0xFF000000 | Integer.parseInt(hex.startsWith("#") ? hex.substring(1) : hex, 16);
-        } catch (Exception e) {
-            return fallback;
-        }
-    }
-
     // DogeGage Chat tab. Only the one-time beta warning exists so far; nothing else is wired up.
     private void renderDcp(int x, int y, int w, int h, int mouseX, int mouseY) {
         UiRender.text("DCP", x, y + 2, MenuTheme.TEXT, 13f);
@@ -865,16 +880,6 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
     private com.leatherclient.mod.network.LeatherNetworkClient.ProfileData profile() {
         com.leatherclient.mod.network.LeatherNetworkClient net = com.leatherclient.mod.network.LeatherNetworkClient.getInstance();
         return net != null ? net.getProfile() : null;
-    }
-
-    private String tabLabel(int tab) {
-        switch (tab) {
-            case TAB_SCREENSHOTS: return "Screenshots";
-            case TAB_PROFILE: return "Profile";
-            case TAB_PARTIES: return "Parties";
-            case TAB_PRIVACY: return "Privacy settings";
-            default: return "";
-        }
     }
 
     private void renderSidebar(int mouseX, int mouseY, int panelX, int panelY, int panelH) {
@@ -1118,6 +1123,7 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
 
     private int renderModuleSettingsTab(int mouseX, int mouseY, int panelX, int panelY, int panelW, int panelH) {
         if (customizingModule == null) return panelY + 55;
+        optionHits.clear();
 
         int startX = panelX + 24;
         int startY = panelY + 55 - settingsScroll.offset();
@@ -1141,30 +1147,17 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
         boolean hoverKey = mouseX >= keyBtnX && mouseX <= keyBtnX + 110 && mouseY >= keyBtnY && mouseY <= keyBtnY + 22;
         UiRender.roundedRect(keyBtnX, keyBtnY, 110, 22, 5, fx.color(KEYBIND_KEY, hoverKey, MenuTheme.CONTROL, MenuTheme.CONTROL_HOVER));
         UiRender.textCentered(UiRender.fit(keyName, 100, 8.5f), keyBtnX + 55, keyBtnY + 11, MenuTheme.TEXT, 8.5f);
-        int bottom = keyBtnY + 22;
+        int bottom = keyBtnY + 22 + 10;
 
-
-        // Zoom Module Specific Settings (Hold to Zoom option!)
-        if (customizingModule instanceof ZoomModule) {
-            ZoomModule zoom = (ZoomModule) customizingModule;
-            int zoomOptY = startY + 60;
-            UiRender.text(UiRender.fit("Zoom Mode:", 80), startX, zoomOptY + 5, MenuTheme.TEXT);
-
-            String modeText = zoom.holdToZoom ? "Hold to Zoom" : "Toggle Zoom";
-            int modeBtnX = startX + 85;
-            int modeBtnW = 110;
-            boolean hoverMode = mouseX >= modeBtnX && mouseX <= modeBtnX + modeBtnW && mouseY >= zoomOptY && mouseY <= zoomOptY + 22;
-            UiRender.roundedRect(modeBtnX, zoomOptY, modeBtnW, 22, 5, fx.color(ZOOMMODE_KEY, hoverMode, MenuTheme.CONTROL, MenuTheme.CONTROL_HOVER));
-            UiRender.textCentered(UiRender.fit(modeText, modeBtnW - 10, 8.5f), modeBtnX + modeBtnW / 2f, zoomOptY + 11, MenuTheme.TEXT, 8.5f);
-            bottom = Math.max(bottom, zoomOptY + 22);
-        }
-
-        // Crosshair Grid Editor
         if (customizingModule instanceof CrosshairModule) {
             CrosshairModule crosshair = (CrosshairModule) customizingModule;
+            bottom = drawSettingsSection("CROSSHAIR", startX, bottom);
             int gridX = startX;
-            int gridY = startY + 65;
+            int gridY = bottom;
             int gridSize = 16;
+            crosshairGridX = gridX;
+            crosshairGridY = gridY;
+            crosshairControlsX = gridX + (7 * gridSize) + 20;
 
             UiRender.fill(gridX, gridY, 7 * gridSize, 7 * gridSize, MenuTheme.CARD);
 
@@ -1182,7 +1175,7 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
                 }
             }
 
-            int controlsX = gridX + (7 * gridSize) + 20;
+            int controlsX = crosshairControlsX;
             UiRender.text("Scale: " + crosshair.size, controlsX, gridY, MenuTheme.TEXT);
 
             boolean hoverMinus = mouseX >= controlsX && mouseX <= controlsX + 22 && mouseY >= gridY + 12 && mouseY <= gridY + 28;
@@ -1200,9 +1193,124 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
                 UiRender.roundedRect(sx, sy, 20, 20, 4, MenuTheme.CONTROL);
                 UiRender.roundedRect(sx + 1, sy + 1, 18, 18, 3, CROSSHAIR_COLORS[i]);
             }
-            bottom = Math.max(bottom, gridY + 7 * gridSize);
+            bottom = gridY + 7 * gridSize + 10;
         }
-        return bottom;
+
+        List<HudModule.Option> options = customizingModule.getOptions();
+        boolean hasModuleOptions = false, hasStyleOptions = false;
+        for (HudModule.Option option : options) {
+            if (HudModule.isStyleOption(option)) hasStyleOptions = true;
+            else hasModuleOptions = true;
+        }
+        if (hasModuleOptions) {
+            bottom = drawSettingsSection("GENERAL", startX, bottom);
+            for (HudModule.Option option : options) {
+                if (!HudModule.isStyleOption(option)) bottom = drawOptionRow(customizingModule, option, startX, bottom, panelW - 48, mouseX, mouseY);
+            }
+            bottom += 4;
+        }
+        if (hasStyleOptions) {
+            bottom = drawSettingsSection("STYLE", startX, bottom);
+            for (HudModule.Option option : options) {
+                if (HudModule.isStyleOption(option)) bottom = drawOptionRow(customizingModule, option, startX, bottom, panelW - 48, mouseX, mouseY);
+            }
+        }
+        UiRender.text("Right-click a setting to reset it.", startX, bottom + 2, MenuTheme.MUTED, 7.5f);
+        return bottom + 16;
+    }
+
+    private int drawSettingsSection(String label, int x, int y) {
+        UiRender.text(label, x, y, MenuTheme.MUTED, 7.5f);
+        return y + 14;
+    }
+
+    private int drawOptionRow(HudModule module, HudModule.Option option, int x, int y, int w, int mouseX, int mouseY) {
+        int rh = 40;
+        boolean hover = in(mouseX, mouseY, x, y, w, rh);
+        float t = fx.value(option, hover);
+        UiRender.roundedRect(x, y, w, rh, 7, MenuTheme.mix(MenuTheme.CARD, MenuTheme.CARD_HOVER, t));
+        int value = module.getOption(option.key);
+        int extra = 0;
+
+        if (option.kind == HudModule.Option.TOGGLE) {
+            int tx = x + w - MenuToggle.W - 12, ty = y + (rh - MenuToggle.H) / 2;
+            rowText(x, y, tx - 10 - x, option.label, option.desc);
+            MenuToggle.draw(option, tx, ty, value != 0, hover);
+            optionHits.add(new OptionHit(module, option, x, y, w, rh, 0));
+        } else if (option.kind == HudModule.Option.STEPPER) {
+            int bs = 20, plusX = x + w - bs - 12, valW = Math.max(38, UiRender.width(option.display(value), 8.5f) + 12);
+            int valX = plusX - valW, minusX = valX - bs, by = y + (rh - bs) / 2;
+            rowText(x, y, minusX - 10 - x, option.label, option.desc);
+            boolean minusHover = in(mouseX, mouseY, minusX, by, bs, bs);
+            boolean plusHover = in(mouseX, mouseY, plusX, by, bs, bs);
+            UiRender.roundedRect(minusX, by, bs, bs, 5, fx.color(MINUS_KEY, minusHover, MenuTheme.CONTROL, MenuTheme.CONTROL_HOVER));
+            com.leatherclient.mod.util.UiIcons.minus(minusX + bs / 2f, by + bs / 2f, 10f, MenuTheme.TEXT);
+            UiRender.textCentered(option.display(value), valX + valW / 2f, by + bs / 2f, MenuTheme.TEXT, 8.5f);
+            UiRender.roundedRect(plusX, by, bs, bs, 5, fx.color(PLUS_KEY, plusHover, MenuTheme.CONTROL, MenuTheme.CONTROL_HOVER));
+            com.leatherclient.mod.util.UiIcons.plus(plusX + bs / 2f, by + bs / 2f, 10f, MenuTheme.TEXT);
+            optionHits.add(new OptionHit(module, option, minusX, by, bs, bs, 1));
+            optionHits.add(new OptionHit(module, option, plusX, by, bs, bs, 2));
+            optionHits.add(new OptionHit(module, option, x, y, w, rh, 0));
+        } else if (option.kind == HudModule.Option.COLOR) {
+            String shown = option.display(value);
+            boolean expanded = option.key.equals(expandedColorKey);
+            int pw = Math.max(78, UiRender.width(shown, 8.5f) + 40), ph = 20;
+            int px = x + w - pw - 12, py = y + (rh - ph) / 2;
+            rowText(x, y, px - 10 - x, option.label, option.desc);
+            UiRender.roundedRect(px, py, pw, ph, 5, fx.color(option, hover, MenuTheme.CONTROL, MenuTheme.CONTROL_HOVER));
+            int swatch = value == -1 ? MenuTheme.ACCENT : (value | 0xFF000000);
+            UiRender.roundedRect(px + pw - 18, py + 5, 10, 10, 3, swatch);
+            UiRender.textCentered(UiRender.fit(shown, pw - 30, 8.5f), px + (pw - 12) / 2f, py + ph / 2f, MenuTheme.TEXT, 8.5f);
+            optionHits.add(new OptionHit(module, option, x, y, w, rh, 0));
+            if (expanded) {
+                int base = value == -1 ? 0xFFFFFFFF : value;
+                int tx = x + 58, tw = Math.max(40, w - 24 - 46 - 30), th = 10;
+                int valueCx = x + w - 12 - 15;
+                String[] names = {"Red", "Green", "Blue"};
+                for (int c = 0; c < 3; c++) {
+                    int shift = c == 0 ? 16 : c == 1 ? 8 : 0;
+                    int ry = y + rh + 4 + c * 18;
+                    int ty = ry + 4;
+                    int kv = (base >> shift) & 0xFF;
+                    UiRender.text(names[c], x + 12, ry + 4, MenuTheme.TEXT, 8.5f);
+                    UiRender.roundedRect(tx, ty, tw, th, th / 2f, MenuTheme.CONTROL);
+                    int innerX = tx + 3, innerW = tw - 6, segs = 32;
+                    for (int i = 0; i < segs; i++) {
+                        int v = Math.round(i * 255f / (segs - 1));
+                        int seg = (base & ~(0xFF << shift)) | (v << shift);
+                        int sx = innerX + Math.round(i * innerW / (float) segs);
+                        int ex = innerX + Math.round((i + 1) * innerW / (float) segs);
+                        UiRender.fill(sx, ty + 2, Math.max(1, ex - sx + 1), th - 4, 0xFF000000 | (seg & 0xFFFFFF));
+                    }
+                    int knobX = innerX + Math.round(kv / 255f * innerW) - 4;
+                    UiRender.roundedRect(knobX - 1, ty - 3, 10, th + 6, 5, 0x80000000);
+                    UiRender.roundedRect(knobX, ty - 2, 8, th + 4, 4, 0xFFFFFFFF);
+                    UiRender.textCentered(String.valueOf(kv), valueCx, ry + 9, MenuTheme.TEXT, 8.5f);
+                    optionHits.add(new OptionHit(module, option, tx, ry, tw, 18, 10 + c));
+                }
+                extra = 4 + 54;
+            }
+        } else {
+            String shown = option.display(value);
+            int pw = Math.max(68, UiRender.width(shown, 8.5f) + 22), ph = 20;
+            int px = x + w - pw - 12, py = y + (rh - ph) / 2;
+            rowText(x, y, px - 10 - x, option.label, option.desc);
+            UiRender.roundedRect(px, py, pw, ph, ph / 2f, MenuTheme.mix(MenuTheme.ACCENT, MenuTheme.ACCENT_HOVER, t));
+            UiRender.textCentered(UiRender.fit(shown, pw - 12, 8.5f), px + pw / 2f, py + ph / 2f, MenuTheme.ON_ACCENT, 8.5f);
+            optionHits.add(new OptionHit(module, option, x, y, w, rh, 0));
+        }
+        return y + rh + 8 + extra;
+    }
+
+    private void applyColorSlider(OptionHit hit, double mouseX) {
+        int channel = hit.action - 10;
+        int current = hit.module.getOption(hit.option.key);
+        int rgb = (current == -1 ? 0xFFFFFF : current) & 0xFFFFFF;
+        double t = Math.max(0, Math.min(1, (mouseX - hit.x - 3) / (hit.w - 6.0)));
+        int v = (int) Math.round(t * 255.0);
+        int shift = channel == 0 ? 16 : channel == 1 ? 8 : 0;
+        rgb = (rgb & ~(0xFF << shift)) | (v << shift);
+        hit.module.setOption(hit.option.key, rgb);
     }
 
     private void handleMouseClick(double mouseX, double mouseY, int button) {
@@ -1232,6 +1340,7 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
             return;
         }
 
+        draggingColorHit = null;
         int[] bounds = getPanelBounds();
         int fullPanelX = bounds[0], fullPanelY = bounds[1];
 
@@ -1394,6 +1503,8 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
             if (in(mouseX, mouseY, backX, startY - 4, 60, 20)) {
                 customizingModule = null;
                 listeningForKeybind = false;
+                expandedColorKey = null;
+                draggingColorHit = null;
                 return;
             }
 
@@ -1410,23 +1521,10 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
             }
 
 
-            // Zoom Module Mode Toggle
-            if (customizingModule instanceof ZoomModule) {
-                ZoomModule zoom = (ZoomModule) customizingModule;
-                int zoomOptY = startY + 60;
-                int modeBtnX = startX + 85;
-                int modeBtnW = 110;
-                if (mouseX >= modeBtnX && mouseX <= modeBtnX + modeBtnW && mouseY >= zoomOptY && mouseY <= zoomOptY + 22) {
-                    zoom.holdToZoom = !zoom.holdToZoom;
-                    LeatherConfig.markDirty();
-                    return;
-                }
-            }
-
             if (customizingModule instanceof CrosshairModule) {
                 CrosshairModule crosshair = (CrosshairModule) customizingModule;
-                int gridX = startX;
-                int gridY = startY + 65;
+                int gridX = crosshairGridX;
+                int gridY = crosshairGridY;
                 int gridSize = 16;
 
                 if (mouseX >= gridX && mouseX <= gridX + (7 * gridSize) && mouseY >= gridY && mouseY <= gridY + (7 * gridSize)) {
@@ -1440,7 +1538,7 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
                     return;
                 }
 
-                int controlsX = gridX + (7 * gridSize) + 20;
+                int controlsX = crosshairControlsX;
                 if (button == 0) {
                     LeatherConfig.markDirty(); // size/colour buttons; an unchanged config isn't rewritten
                     if (mouseY >= gridY + 12 && mouseY <= gridY + 28) {
@@ -1452,6 +1550,28 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
                         if (mouseX >= swatchX && mouseX <= swatchX + 20 && mouseY >= swatchY && mouseY <= swatchY + 20) crosshair.color = CROSSHAIR_COLORS[i];
                     }
                 }
+            }
+
+            for (OptionHit hit : optionHits) {
+                if (!in(mouseX, mouseY, hit.x, hit.y, hit.w, hit.h)) continue;
+                if (button == 1) {
+                    customizingModule.resetOption(hit.option.key);
+                } else if (button == 0) {
+                    if (hit.action >= 10) {
+                        draggingColorHit = hit;
+                        applyColorSlider(hit, mouseX);
+                    } else if (hit.option.kind == HudModule.Option.COLOR && hit.action == 0) {
+                        expandedColorKey = hit.option.key.equals(expandedColorKey) ? null : hit.option.key;
+                    } else if (hit.option.kind == HudModule.Option.STEPPER) {
+                        if (hit.action == 1 || hit.action == 2) {
+                            int value = customizingModule.getOption(hit.option.key);
+                            customizingModule.setOption(hit.option.key, hit.option.adjust(value, hit.action == 1 ? -1 : 1));
+                        }
+                    } else {
+                        customizingModule.setOption(hit.option.key, hit.option.cycle(customizingModule.getOption(hit.option.key)));
+                    }
+                }
+                return;
             }
             return;
         }
@@ -1507,6 +1627,7 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
 
     private void handleMouseRelease(double mouseX, double mouseY, int button) {
         badgeEditor.released();
+        draggingColorHit = null;
         if (activeTab == TAB_SCREENSHOTS && button == 0) {
             screenshotsPage.released();
         }
@@ -1518,6 +1639,10 @@ public class LeatherMenuScreen extends com.leatherclient.bridge.MenuScreenCompat
     }
 
     private void handleMouseDrag(double mouseX, double mouseY, int button) {
+        if (draggingColorHit != null && button == 0) {
+            applyColorSlider(draggingColorHit, mouseX);
+            return;
+        }
         if (isEditingBadge) {
             badgeEditor.held((int) mouseX, (int) mouseY);
             return;

@@ -7,7 +7,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 import com.leatherclient.mod.network.AvatarManager;
-import net.minecraft.network.chat.Component;
 
 import java.util.List;
 

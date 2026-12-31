@@ -247,7 +247,7 @@ fn custom_tab<'a>(s: &'a State) -> Element<'a, Message> {
     row![listbox, side].spacing(16).height(Fill).into()
 }
 
-fn leather_tab<'a>(s: &'a State) -> Element<'a, Message> {
+fn leather_tab<'a>(s: &'a State, menu_t: f32) -> Element<'a, Message> {
     let current = s.leather_versions.iter().find(|(v, _)| *v == s.selected_version).map(|(_, l)| l.as_str()).unwrap_or("Select Version");
     let head = button(
         row![
@@ -279,7 +279,8 @@ fn leather_tab<'a>(s: &'a State) -> Element<'a, Message> {
             .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(8).scroller_width(6).margin(0)))
             .style(theme::scroll)
             .height(Length::Shrink);
-        col = col.push(container(items).max_height(260.0).style(theme::modal_card).clip(true));
+        let dropdown = container(items).max_height(260.0).style(theme::modal_card).clip(true);
+        col = col.push(crate::anim::popup(menu_t, dropdown));
     }
     col.push(text("Leather Client includes custom PvP optimizations, HUD overlays, and performance mods. All other options are pre-configured.").size(13).color(theme::TEXT_MUTED)).into()
 }
@@ -445,7 +446,7 @@ fn import_leather_tab<'a>(s: &'a State) -> Element<'a, Message> {
     scrollable(col).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(8).scroller_width(6).margin(0))).style(theme::scroll).height(Fill).into()
 }
 
-pub fn view<'a>(s: &'a State) -> Element<'a, Message> {
+pub fn view<'a>(s: &'a State, t: f32, menu_t: f32) -> Element<'a, Message> {
     let header = container(
         row![
             text("New Instance").size(20).font(theme::SEMIBOLD).color(theme::TEXT),
@@ -486,7 +487,7 @@ pub fn view<'a>(s: &'a State) -> Element<'a, Message> {
     }
     content = content.push(match s.tab {
         Tab::Custom => custom_tab(s),
-        Tab::Leather => leather_tab(s),
+        Tab::Leather => leather_tab(s, menu_t),
         Tab::Import => import_file_tab(),
         Tab::ImportLeather => import_leather_tab(s),
         Tab::Modrinth => modrinth_tab(s),
@@ -537,19 +538,9 @@ pub fn view<'a>(s: &'a State) -> Element<'a, Message> {
         // An open dropdown dismisses on any click inside the card that a control didn't consume.
         panel = mouse_area(panel).on_press(Message::NewInstance(Msg::ToggleLeatherDropdown)).into();
     }
-    let backdrop = container(space::horizontal())
-        .width(Fill)
-        .height(Fill)
-        .style(theme::flat(Color { a: 0.6, ..Color::BLACK }));
-    let mut backdrop = mouse_area(backdrop);
-    if s.busy_message.is_none() && !s.import_busy {
-        backdrop = backdrop.on_press(Message::NewInstance(Msg::Close));
-    }
-    let mut out: Element<'a, Message> = iced::widget::stack![
-        backdrop,
-        container(iced::widget::opaque(panel)).center(Fill),
-    ]
-    .into();
+    let dismiss = (s.busy_message.is_none() && !s.import_busy).then(|| Message::NewInstance(Msg::Close));
+    let backdrop = crate::anim::backdrop(t, 0.6, dismiss);
+    let mut out: Element<'a, Message> = crate::anim::modal(t, backdrop, iced::widget::opaque(panel));
     if let Some(msg) = &s.busy_message {
         out = iced::widget::stack![
             out,

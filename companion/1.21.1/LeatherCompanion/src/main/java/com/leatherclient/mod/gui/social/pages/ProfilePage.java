@@ -4,7 +4,6 @@ import com.leatherclient.mod.gui.social.SocialDashboard;
 import com.leatherclient.mod.network.LeatherNetworkClient;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.text.Text;
 
 public class ProfilePage {
 

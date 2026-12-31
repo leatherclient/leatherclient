@@ -9,7 +9,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.multiplayer.SafetyScreen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
-import net.minecraft.client.gui.screens.options.SkinCustomizationScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 
 // Custom in-game title screen (drawn with NanoVG in the framebuffer hook, like LeatherMenuScreen).
@@ -33,7 +32,7 @@ public final class LeatherTitleMenu {
     private static final int ACT_NETWORK = 1, ACT_OPTIONS = 2, ACT_QUIT = 3,
             ACT_SINGLEPLAYER = 4, ACT_MULTIPLAYER = 5,
             ACT_ACCOUNT = 8, ACT_ACC_PROFILE = 9, ACT_ACC_SOCIAL = 10, ACT_ACC_SETTINGS = 11,
-            ACT_ACC_MENU = 12, ACT_COSMETICS = 13, ACT_SKIN = 14,
+            ACT_ACC_MENU = 12, ACT_COSMETICS = 13,
             ACT_PERSONALIZE = 15, ACT_TAB_ELEMENTS = 16, ACT_TAB_STYLE = 17, ACT_MOVE_ELEMENTS = 18,
             ACT_SIZE_DOWN = 19, ACT_SIZE_UP = 20, ACT_RESET_HOME = 21, ACT_EXIT_MOVER = 22,
             ACT_DIM_DOWN = 23, ACT_DIM_UP = 24, ACT_TOGGLE_SPIN = 25, ACT_SHOW_ALL = 26,
@@ -46,7 +45,7 @@ public final class LeatherTitleMenu {
     };
     private static final String[] ELEMENT_LABELS = {
             "Logo", "Title", "Singleplayer", "Multiplayer", "Options", "Account",
-            "Network icon", "Quit button", "Version", "Skin", "Skin buttons"
+            "Network icon", "Quit button", "Version", "Skin", "Cosmetics"
     };
 
     private static final int ICON_PLAY = 0, ICON_USERS = 1, ICON_SLIDERS = 2, ICON_POWER = 3,
@@ -66,13 +65,11 @@ public final class LeatherTitleMenu {
     private static boolean personalizeOpen = false;
     private static int personalizeTab = 0;
     private static boolean buttonMover = false;
-    private static int dragButton = -1; // legacy skin-button drag index
     private static String dragKey = null;
     private static String resizeKey = null;
     private static int dragBaseX, dragBaseY, dragW, dragH;
     private static int resizePressY, resizeStartPct, resizeStartH;
     private static float dragOffX, dragOffY;
-    private static final int[][] buttonRects = {{-1, -1, 0, 0}, {-1, -1, 0, 0}};
     private static int exitEditX, exitEditY, exitEditW, exitEditH;
     private static Screen lastScreen;
     private static String versionLabel;
@@ -117,7 +114,6 @@ public final class LeatherTitleMenu {
         accountOpen = false;
         personalizeOpen = false;
         buttonMover = false;
-        dragButton = -1;
         dragKey = null;
         resizeKey = null;
         hits.clear();
@@ -223,7 +219,6 @@ public final class LeatherTitleMenu {
                     buttonMover = false;
                     dragKey = null;
                     resizeKey = null;
-                    dragButton = -1;
                 }
                 break;
             }
@@ -236,7 +231,6 @@ public final class LeatherTitleMenu {
             case ACT_MOVE_ELEMENTS:
                 personalizeOpen = false;
                 dragKey = null;
-                dragButton = -1;
                 buttonMover = true;
                 break;
             case ACT_SIZE_DOWN:
@@ -269,7 +263,6 @@ public final class LeatherTitleMenu {
             case ACT_EXIT_MOVER:
                 buttonMover = false;
                 dragKey = null;
-                dragButton = -1;
                 break;
             case ACT_NETWORK:
                 openMenu(LeatherMenuScreen.TAB_SOCIAL);
@@ -304,9 +297,6 @@ public final class LeatherTitleMenu {
                 break;
             case ACT_COSMETICS:
                 openMenu(LeatherMenuScreen.TAB_PROFILE);
-                break;
-            case ACT_SKIN:
-                com.leatherclient.bridge.RenderCompat.openScreen(mc, new SkinCustomizationScreen(parent, mc.options));
                 break;
             default:
                 break;
@@ -377,7 +367,6 @@ public final class LeatherTitleMenu {
             int[] mb = TitlePlayerPreview.modelBaseRect(vw, vh);
             addMoverRect(mr[0], mr[1], mr[2], mr[3], "skinModel", mb[0], mb[1]);
         }
-        drawPlayerButtons(vw, vh);
 
         // --- Center column: logo, wordmark, three stacked main buttons ---
         int logoSize = LeatherConfig.getTitleLogoSize();
@@ -438,10 +427,11 @@ public final class LeatherTitleMenu {
             addMoverRect(pos[0], pos[1], vw0, vh0, "version", baseX, baseY);
         }
 
-        // --- Top-right: account pill, Leather Network button, small Quit button ---
+        // --- Top-right: Cosmetics, Leather Network button, small Quit button ---
         drawTopRight(connected);
 
-        // --- Top-left: home personalization panel / element mover ---
+        // --- Top-left: account pill, home personalization panel / element mover ---
+        drawCosmeticsButton(vw, vh);
         if (buttonMover) {
             drawMoverUi(vw, vh);
         } else {
@@ -462,15 +452,15 @@ public final class LeatherTitleMenu {
         String user = LeatherNetworkClient.getLocalPlayerUsername();
         if (user == null || user.isEmpty()) user = "Player";
 
-        int iconS = 30, iconGap = 7, margin = 18, top = 16;
+        int iconS = 30, iconGap = 8, margin = 18, top = 16;
         int quitBaseX = Math.round(vw - margin - iconS);
         int netBaseX = quitBaseX - iconGap - iconS;
 
         float fs = 10f;
         float nameW = UiRender.width(user, fs);
-        int pillH = 30, av = 20;
-        int pillW = Math.round(8 + av + 7 + nameW + 6 + 9 + 8);
-        int pillBaseX = netBaseX - 8 - pillW;
+        int pillH = 30, av = 22, padL = 6, padR = 10, chevS = 9;
+        int pillW = Math.round(padL + av + 8 + nameW + 8 + chevS + padR);
+        int pillBaseX = 18 + 30 + 8;
 
         int[] pillPos = elementPos("account", pillBaseX, top);
         int[] netPos = elementPos("network", netBaseX, top);
@@ -489,24 +479,31 @@ public final class LeatherTitleMenu {
             float k = Math.max(0.5f, Math.min(2f, ah / 30f));
             boolean pillHover = in(mouseX, mouseY, pillX, pillY, aw, ah);
             float pt = fx.value("account", pillHover || accountOpen);
-            drawGlass(pillX, pillY, aw, ah, 8 * k,
+            drawGlass(pillX, pillY, aw, ah, 10 * k,
                     MenuTheme.mix(GLASS, GLASS_HOVER, pt), MenuTheme.mix(BORDER, BORDER_HOVER, pt));
-            int av0 = Math.round(20 * k), pad0 = Math.round(8 * k);
-            int avX = pillX + pad0, avY = pillY + (ah - av0) / 2;
+            int av0 = Math.round(av * k), padL0 = Math.round(padL * k), padR0 = Math.round(padR * k);
+            int avX = pillX + padL0, avY = pillY + (ah - av0) / 2;
             int skin = UiRender.skin(user);
             if (skin >= 0) {
-                UiRender.image(skin, avX, avY, av0, av0, 2f, 1f);
+                UiRender.image(skin, avX, avY, av0, av0, 5f * k, 1f);
             } else {
-                UiRender.roundedRect(avX, avY, av0, av0, 2f, 0xFF2B3D31);
+                UiRender.roundedRect(avX, avY, av0, av0, 5f * k, 0xFF2B3D31);
                 UiRender.textCentered(user.substring(0, 1).toUpperCase(), avX + av0 / 2f, avY + av0 / 2f, TEXT, 10f * k);
             }
+            int dot = Math.max(5, Math.round(7 * k));
+            int dotX = avX + av0 - dot + Math.round(k), dotY = avY + av0 - dot + Math.round(k);
+            UiRender.roundedRect(dotX - 1, dotY - 1, dot + 2, dot + 2, (dot + 2) / 2f, 0xFF18181B);
+            UiRender.roundedRect(dotX, dotY, dot, dot, dot / 2f, connected ? MenuTheme.ONLINE : 0xFF71717A);
+            float gap = 8f * k, chevSize = chevS * k;
+            float chevCx = pillX + aw - padR0 - chevSize / 2f;
+            float nameX = pillX + padL0 + av0 + gap;
+            float nameMax = Math.max(8f, chevCx - chevSize / 2f - gap - nameX);
             float nameFs = fs * k;
-            float nameWk = UiRender.width(user, nameFs);
-            float nameCx = pillX + pad0 + av0 + 7 * k + nameWk / 2f;
-            UiRender.textCentered(UiRender.fit(user, Math.max(8, aw - av0 - pad0 * 2 - 26), nameFs), nameCx, pillY + ah / 2f, TEXT, nameFs);
-            float chevCx = pillX + aw - Math.round(8 * k) - 4.5f * k;
-            if (accountOpen) UiIcons.chevronUp(chevCx, pillY + ah / 2f, 9f * k, TEXT_SOFT);
-            else UiIcons.chevronDown(chevCx, pillY + ah / 2f, 9f * k, TEXT_SOFT);
+            String shown = UiRender.fit(user, Math.round(nameMax), nameFs);
+            UiRender.textCentered(shown, nameX + UiRender.width(shown, nameFs) / 2f, pillY + ah / 2f, TEXT, nameFs);
+            int chevCol = pillHover || accountOpen ? TEXT : TEXT_SOFT;
+            if (accountOpen) UiIcons.chevronUp(chevCx, pillY + ah / 2f, chevSize, chevCol);
+            else UiIcons.chevronDown(chevCx, pillY + ah / 2f, chevSize, chevCol);
             hits.add(new int[]{pillX, pillY, aw, ah, ACT_ACCOUNT});
             addMoverRect(pillX, pillY, aw, ah, "account", pillBaseX, top);
         }
@@ -547,10 +544,10 @@ public final class LeatherTitleMenu {
 
         if (!accountOpen) return;
 
-        int dw = 198;
+        int dw = 156;
         int dx = Math.max(18, Math.min(Math.round(vw - margin - dw), anchorX + anchorW - dw));
         int dy = pillY + ah + 8;
-        int pad = 7, headerH = 42, rowH = 29;
+        int pad = 8, headerH = 24, rowH = 27;
         String[] labels = {"Profile & cosmetics", "Social", "Settings", "Client menu"};
         int[] icons = {ICON_USER, ICON_CHAT, ICON_GEAR, ICON_GRID};
         int[] actions = {ACT_ACC_PROFILE, ACT_ACC_SOCIAL, ACT_ACC_SETTINGS, ACT_ACC_MENU};
@@ -558,73 +555,50 @@ public final class LeatherTitleMenu {
         int dh = pad + headerH + 1 + rowH * labels.length + pad;
         drawGlass(dx, dy, dw, dh, 10, PANEL, BORDER_HOVER);
 
-        UiRender.text(UiRender.fit(user, dw - 28, 10f), dx + 12, dy + 10, TEXT, 10f);
+        UiRender.text(UiRender.fit(user, dw - 36, 10f), dx + 12, dy + 15, TEXT, 10f);
         int statusDot = connected ? MenuTheme.ONLINE : MenuTheme.DANGER;
-        UiRender.roundedRect(dx + 12, dy + 29, 6, 6, 3f, statusDot);
-        String status = connected ? "Leather Network online" : "Leather Network offline";
-        UiRender.text(UiRender.fit(status, dw - 46, 7.5f), dx + 23, dy + 27, TEXT_SOFT, 7.5f);
-        UiRender.fill(dx + pad, dy + pad + headerH, dw - pad * 2, 1, 0x22FFFFFF);
+        UiRender.roundedRect(dx + dw - 18, dy + 17, 6, 6, 3f, statusDot);
+        UiRender.fill(dx + 12, dy + pad + headerH, dw - 24, 1, 0x22FFFFFF);
 
         int ry = dy + pad + headerH + 1;
         for (int i = 0; i < labels.length; i++) {
-            int rx = dx + 5, rw = dw - 10;
+            int rx = dx + 6, rw = dw - 12;
             boolean rowHover = enabled[i] && in(mouseX, mouseY, rx, ry, rw, rowH);
             if (rowHover) UiRender.roundedRect(rx, ry, rw, rowH, 6, 0x26FFFFFF);
             int color = enabled[i] ? (rowHover ? TEXT : TEXT_SOFT) : 0x66FFFFFF;
-            drawIcon(icons[i], rx + 17, ry + rowH / 2f, 12f, color);
-            UiRender.text(labels[i], rx + 32, ry + (rowH - 9) / 2, color, 9f);
+            drawIcon(icons[i], dx + 18, ry + rowH / 2f, 12f, color);
+            String rowLabel = UiRender.fit(labels[i], dw - 48, 9f);
+            UiRender.textCentered(rowLabel, dx + 32 + UiRender.width(rowLabel, 9f) / 2f, ry + rowH / 2f, color, 9f);
             if (enabled[i]) hits.add(new int[]{rx, ry, rw, rowH, actions[i]});
             ry += rowH;
         }
-    }
-
-    private static int[] buttonDefaults(float vw, float vh) {
-        float modelCx = TitlePlayerPreview.centerX(vw);
-        float feet = TitlePlayerPreview.feetY(vh);
-        int bw = 134, bh = 30, gap = 8;
-        int bx = Math.round(modelCx - (bw * 2 + gap) / 2f);
-        int by = Math.round(feet + 10f);
-        return new int[]{bx, by, bx + bw + gap, by, bw, bh};
     }
 
     private static int clampInt(int v, int lo, int hi) {
         return Math.max(lo, Math.min(hi, v));
     }
 
-    private static void drawPlayerButtons(float vw, float vh) {
-        if (!LeatherConfig.isTitleShowButtons()) {
-            buttonRects[0][2] = 0;
-            buttonRects[1][2] = 0;
-            return;
-        }
-        int[] d = buttonDefaults(vw, vh);
-        int[] sz0 = LeatherConfig.getTitleElementSize("cosmetics");
-        int[] sz1 = LeatherConfig.getTitleElementSize("skinBtn");
-        int w0 = sz0 != null ? sz0[0] : d[4], h0 = sz0 != null ? sz0[1] : d[5];
-        int w1 = sz1 != null ? sz1[0] : d[4], h1 = sz1 != null ? sz1[1] : d[5];
-        int vwi = Math.round(vw), vhi = Math.round(vh);
-        int x0 = clampInt(d[0] + LeatherConfig.getTitleOffsetDx("cosmetics"), 6, Math.max(6, vwi - w0 - 6));
-        int y0 = clampInt(d[1] + LeatherConfig.getTitleOffsetDy("cosmetics"), 6, Math.max(6, vhi - h0 - 6));
-        int x1 = clampInt(d[2] + LeatherConfig.getTitleOffsetDx("skinBtn"), 6, Math.max(6, vwi - w1 - 6));
-        int y1 = clampInt(d[3] + LeatherConfig.getTitleOffsetDy("skinBtn"), 6, Math.max(6, vhi - h1 - 6));
-        buttonRects[0] = new int[]{x0, y0, w0, h0};
-        buttonRects[1] = new int[]{x1, y1, w1, h1};
-        drawTextButton(x0, y0, w0, h0, "Leather Cosmetics", ICON_SHIRT, ACT_COSMETICS);
-        addMoverRect(x0, y0, w0, h0, "cosmetics", d[0], d[1]);
-        drawTextButton(x1, y1, w1, h1, "Skin", ICON_USER, ACT_SKIN);
-        addMoverRect(x1, y1, w1, h1, "skinBtn", d[2], d[3]);
+    private static void drawCosmeticsButton(float vw, float vh) {
+        if (!LeatherConfig.isTitleShowButtons()) return;
+        int netBaseX = Math.round(vw) - 18 - 30 - 8 - 30;
+        int baseX = netBaseX - 8 - 104, baseY = 16, defW = 104, defH = 30;
+        int[] sz = LeatherConfig.getTitleElementSize("cosmetics");
+        int w = sz != null ? sz[0] : defW, h = sz != null ? sz[1] : defH;
+        int x = clampInt(baseX + LeatherConfig.getTitleOffsetDx("cosmetics"), 6, Math.max(6, Math.round(vw) - w - 6));
+        int y = clampInt(baseY + LeatherConfig.getTitleOffsetDy("cosmetics"), 6, Math.max(6, Math.round(vh) - h - 6));
+        drawTextButton(x, y, w, h, "Cosmetics", ICON_SHIRT, ACT_COSMETICS);
+        addMoverRect(x, y, w, h, "cosmetics", baseX, baseY);
     }
 
     private static void drawTextButton(int x, int y, int w, int h, String label, int iconKind, int action) {
         boolean hover = in(mouseX, mouseY, x, y, w, h);
-        boolean dragged = buttonMover && (("cosmetics".equals(dragKey) && action == ACT_COSMETICS)
-                || ("skinBtn".equals(dragKey) && action == ACT_SKIN));
+        boolean dragged = buttonMover && "cosmetics".equals(dragKey) && action == ACT_COSMETICS;
         float t = fx.value("btn:" + action, hover || dragged);
         int bg = MenuTheme.mix(GLASS, GLASS_HOVER, t);
         int border = MenuTheme.mix(BORDER, BORDER_HOVER, t);
         if (buttonMover) border = MenuTheme.mix(border, BORDER_HOVER, 0.55f);
         drawGlass(x, y, w, h, 8, bg, border);
-        float k = Math.max(0.65f, Math.min(1.8f, Math.min(w / 134f, h / 30f)));
+        float k = Math.max(0.65f, Math.min(1.8f, Math.min(w / 100f, h / 30f)));
         float fs = 9.5f * k, iconSize = 12f * k, iconGap = 6f * k;
         float tw = UiRender.width(label, fs);
         float total = iconSize + iconGap + tw;
@@ -773,8 +747,7 @@ public final class LeatherTitleMenu {
 
     private static String elementLabel(String key) {
         for (int i = 0; i < ELEMENT_KEYS.length; i++) if (ELEMENT_KEYS[i].equals(key)) return ELEMENT_LABELS[i];
-        if ("cosmetics".equals(key)) return "Leather Cosmetics";
-        if ("skinBtn".equals(key)) return "Skin";
+        if ("cosmetics".equals(key)) return "Cosmetics";
         if ("skinModel".equals(key)) return "Skin Model";
         return key == null ? "" : key;
     }
@@ -847,12 +820,10 @@ public final class LeatherTitleMenu {
             if (in(mouseX, mouseY, exitEditX, exitEditY, exitEditW, exitEditH)) {
                 buttonMover = false;
                 dragKey = null;
-                dragButton = -1;
                 return;
             }
             dragKey = null;
             resizeKey = null;
-            dragButton = -1;
             for (int i = moverRects.size() - 1; i >= 0; i--) {
                 Object[] e = moverRects.get(i);
                 int[] r = (int[]) e[0];
@@ -895,7 +866,7 @@ public final class LeatherTitleMenu {
             }
             if (rr != null) {
                 int minW, minH;
-                if ("cosmetics".equals(resizeKey) || "skinBtn".equals(resizeKey)) { minW = 80; minH = 24; }
+                if ("cosmetics".equals(resizeKey)) { minW = 80; minH = 24; }
                 else if ("singleplayer".equals(resizeKey) || "multiplayer".equals(resizeKey) || "options".equals(resizeKey)) { minW = 120; minH = 26; }
                 else if ("logo".equals(resizeKey)) { minW = 24; minH = 24; }
                 else if ("title".equals(resizeKey)) { minW = 60; minH = 16; }
@@ -931,13 +902,13 @@ public final class LeatherTitleMenu {
         int border = MenuTheme.mix(BORDER, BORDER_HOVER, t);
         drawGlass(x, y, w, h, 8, bg, border);
         float k = Math.max(0.6f, Math.min(2f, Math.min(w / 214f, h / 34f)));
-        float fs = 12f * k, iconSize = 13f * k, iconGap = 8f * k;
-        float tw = UiRender.width(label, fs);
-        float total = iconSize + iconGap + tw;
-        float start = x + (w - total) / 2f;
+        float fs = 12f * k, iconSize = 13f * k, padL = 16f * k, iconGap = 8f * k;
         float midY = y + h / 2f;
-        drawIcon(iconKind, start + iconSize / 2f, midY, iconSize, TEXT);
-        UiRender.textCentered(label, start + iconSize + iconGap + tw / 2f, midY, TEXT, fs);
+        float iconCx = x + padL + iconSize / 2f;
+        drawIcon(iconKind, iconCx, midY, iconSize, TEXT);
+        float maxW = Math.max(10f, w - 2f * (padL + iconSize + iconGap));
+        String shown = UiRender.fit(label, Math.round(maxW), fs);
+        UiRender.textCentered(shown, x + w / 2f, midY, TEXT, fs);
         hits.add(new int[]{x, y, w, h, action});
     }
 

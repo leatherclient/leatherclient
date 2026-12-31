@@ -7,9 +7,86 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.DeltaTracker;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 public abstract class HudModule {
     // Odd on purpose: vanilla caps/digits are 7px tall, so an odd box leaves an equal gap above and below.
     protected static final int PANEL_HEIGHT = 15;
+
+    // Shared style options every movable HUD module gets.
+    public static final String OPT_BG = "bg", OPT_BG_OPACITY = "bgOpacity", OPT_BG_COLOR = "bgColor",
+            OPT_TEXT_COLOR = "textColor", OPT_TEXT_SHADOW = "textShadow", OPT_CORNERS = "corners";
+
+    public static final class Option {
+        public static final int TOGGLE = 0, STEPPER = 1, CHOICE = 2, COLOR = 3;
+
+        public final String key, label, desc, suffix;
+        public final int kind, def, min, max, step;
+        public final String[] values;
+
+        private Option(String key, String label, String desc, int kind, int def, int min, int max, int step,
+                       String suffix, String[] values) {
+            this.key = key;
+            this.label = label;
+            this.desc = desc;
+            this.kind = kind;
+            this.def = def;
+            this.min = min;
+            this.max = max;
+            this.step = step;
+            this.suffix = suffix;
+            this.values = values;
+        }
+
+        public static Option toggle(String key, String label, String desc, boolean def) {
+            return new Option(key, label, desc, TOGGLE, def ? 1 : 0, 0, 1, 1, null, null);
+        }
+
+        public static Option stepper(String key, String label, String desc, int def, int min, int max, int step, String suffix) {
+            return new Option(key, label, desc, STEPPER, def, min, max, step, suffix, null);
+        }
+
+        public static Option choice(String key, String label, String desc, int def, String... values) {
+            return new Option(key, label, desc, CHOICE, def, 0, values.length - 1, 1, null, values);
+        }
+
+        public static Option color(String key, String label, String desc, int def) {
+            return new Option(key, label, desc, COLOR, def, 0, 0xFFFFFF, 1, null, null);
+        }
+
+        public int clamp(int value) {
+            if (kind == CHOICE) return Math.max(0, Math.min(values.length - 1, value));
+            if (kind == COLOR) return value == -1 && def == -1 ? -1 : value & 0xFFFFFF;
+            return Math.max(min, Math.min(max, value));
+        }
+
+        public int adjust(int value, int direction) {
+            return Math.max(min, Math.min(max, value + direction * step));
+        }
+
+        public int cycle(int value) {
+            if (kind == TOGGLE) return value == 0 ? 1 : 0;
+            if (kind == CHOICE) return (Math.max(0, value) + 1) % values.length;
+            return value;
+        }
+
+        public String display(int value) {
+            if (kind == TOGGLE) return value != 0 ? "On" : "Off";
+            if (kind == CHOICE) return values[Math.max(0, Math.min(values.length - 1, value))];
+            if (kind == COLOR) return value == -1 ? "Default" : String.format("#%06X", value & 0xFFFFFF);
+            if (OPT_CORNERS.equals(key) && value < 0) return "Auto";
+            return value + (suffix == null ? "" : suffix);
+        }
+
+    }
+
+    private List<Option> optionList;
+    private final Map<String, Option> optionIndex = new LinkedHashMap<>();
+    private final Map<String, Integer> optionValues = new LinkedHashMap<>();
 
     private final String name;
     // Where the module sits: an anchor on a 3x3 grid of the screen (column = anchor % 3, row = anchor / 3), and how
@@ -32,7 +109,112 @@ public abstract class HudModule {
         this.enabled = false;
     }
 
-    // placement / state
+    protected void defineOptions(List<Option> out) {
+    }
+
+    protected boolean hasStyleOptions() {
+        return isMovable();
+    }
+
+    public static boolean isStyleOption(Option option) {
+        if (option == null) return false;
+        switch (option.key) {
+            case OPT_BG: case OPT_BG_OPACITY: case OPT_BG_COLOR:
+            case OPT_TEXT_COLOR: case OPT_TEXT_SHADOW: case OPT_CORNERS:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    public final List<Option> getOptions() {
+        if (optionList == null) {
+            List<Option> list = new ArrayList<>();
+            defineOptions(list);
+            if (hasStyleOptions()) {
+                list.add(Option.toggle(OPT_BG, "Background", "Draw the dark panel behind this module.", true));
+                list.add(Option.stepper(OPT_BG_OPACITY, "Background opacity", "Panel transparency, 0 to 100%.", 55, 0, 100, 5, "%"));
+                list.add(Option.color(OPT_BG_COLOR, "Background color", "Click to pick a panel color.", 0x000000));
+                list.add(Option.color(OPT_TEXT_COLOR, "Text color", "Click to pick a text color.", -1));
+                list.add(Option.toggle(OPT_TEXT_SHADOW, "Text shadow", "Draw a drop shadow behind text.", true));
+                list.add(Option.stepper(OPT_CORNERS, "Corner radius", "Box roundness; Auto follows the global HUD setting.", -1, -1, 12, 1, null));
+            }
+            optionList = Collections.unmodifiableList(list);
+            for (Option option : optionList) optionIndex.put(option.key, option);
+        }
+        return optionList;
+    }
+
+    public int getOption(String key) {
+        getOptions();
+        Option option = optionIndex.get(key);
+        if (option == null) return 0;
+        Integer value = optionValues.get(key);
+        return value == null ? option.def : value;
+    }
+
+    public void setOption(String key, int value) {
+        getOptions();
+        Option option = optionIndex.get(key);
+        if (option == null) return;
+        int next = option.clamp(value);
+        if (getOption(key) == next) return;
+        optionValues.put(key, next);
+        LeatherConfig.markDirty();
+    }
+
+    public void resetOption(String key) {
+        getOptions();
+        if (optionValues.remove(key) != null) LeatherConfig.markDirty();
+    }
+
+    public void loadOptionValues(Map<String, Integer> saved) {
+        getOptions();
+        optionValues.clear();
+        if (saved == null) return;
+        for (Option option : optionList) {
+            Integer value = saved.get(option.key);
+            if (value == null) continue;
+            int clamped = option.clamp(value);
+            if (clamped != option.def) optionValues.put(option.key, clamped);
+        }
+    }
+
+    public Map<String, Integer> exportOptionValues() {
+        getOptions();
+        Map<String, Integer> out = new LinkedHashMap<>();
+        for (Option option : optionList) {
+            int value = getOption(option.key);
+            if (value != option.def) out.put(option.key, value);
+        }
+        return out;
+    }
+
+    protected int styledTextColor(int original) {
+        int chosen = getOption(OPT_TEXT_COLOR);
+        return chosen == -1 ? original : chosen | 0xFF000000;
+    }
+
+    protected boolean styledTextShadow() {
+        return getOption(OPT_TEXT_SHADOW) != 0 && !LeatherConfig.isSuperDuperFastMode();
+    }
+
+    protected int styledCornerRadius() {
+        int radius = getOption(OPT_CORNERS);
+        return radius < 0 ? LeatherConfig.getCornerRadius() : radius;
+    }
+
+    protected int styledBackgroundColor() {
+        int opacity = Math.max(0, Math.min(100, getOption(OPT_BG_OPACITY)));
+        int alpha = Math.round(opacity / 100f * 255f) << 24;
+        return alpha | (getOption(OPT_BG_COLOR) & 0xFFFFFF);
+    }
+
+    protected void drawStyledText(GuiGraphicsExtractor context, net.minecraft.client.gui.Font renderer,
+                                  String text, int x, int y, int color) {
+        TextUtil.drawText(context, renderer, text, x, y, styledTextColor(color), styledTextShadow());
+    }
+
 
     public String getName() {
         return name;
@@ -156,7 +338,6 @@ public abstract class HudModule {
         this.wasKeybindPressed = wasKeybindPressed;
     }
 
-    // editor
 
     // Whether this module is a positionable on-screen HUD element (shown/draggable in the Position
     // Changer). Action/toggle modules (Zoom, Fullbright, etc.) and the centered crosshair override
@@ -176,7 +357,6 @@ public abstract class HudModule {
         return getName();
     }
 
-    // lifecycle
 
     public abstract void render(GuiGraphicsExtractor context, DeltaTracker tickCounter);
 
@@ -187,7 +367,6 @@ public abstract class HudModule {
         render(context, null);
     }
 
-    // drawing
 
     // Size of the last drawBackground(), used by the Position Changer as the invisible drag bounds.
     private int lastW, lastH;
@@ -198,8 +377,8 @@ public abstract class HudModule {
     protected void drawBackground(GuiGraphicsExtractor context, int width, int height) {
         lastW = width;
         lastH = height;
-        if (!LeatherConfig.isSuperDuperFastMode() && LeatherConfig.isHudBackgrounds()) {
-            RoundedUtil.drawRoundedRect(context, getX(), getY(), width, height, LeatherConfig.getCornerRadius(), 0x88000000);
+        if (!LeatherConfig.isSuperDuperFastMode() && LeatherConfig.isHudBackgrounds() && getOption(OPT_BG) != 0) {
+            RoundedUtil.drawRoundedRect(context, getX(), getY(), width, height, styledCornerRadius(), styledBackgroundColor());
         }
     }
 
@@ -215,6 +394,6 @@ public abstract class HudModule {
 
         drawBackground(context, cachedWidth, PANEL_HEIGHT);
         // glyph rows 4..10 of a 15px box: 4px above, 4px below
-        TextUtil.drawTextWithShadow(context, client.font, text, getX() + 4, getY() + 4, color);
+        drawStyledText(context, client.font, text, getX() + 4, getY() + 4, color);
     }
 }

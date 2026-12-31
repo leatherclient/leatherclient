@@ -1,10 +1,10 @@
 package com.leatherclient.mod.hud.modules;
 
 import com.leatherclient.mod.hud.HudModule;
-import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 
 import java.util.LinkedList;
+import java.util.List;
 import java.util.Queue;
 
 public class CpsModule extends HudModule {
@@ -16,6 +16,22 @@ public class CpsModule extends HudModule {
 
     public CpsModule() {
         super("CPS", 10, 50);
+    }
+
+    @Override
+    protected void defineOptions(List<Option> out) {
+        out.add(Option.choice("layout", "Layout", "Which click counts to show.", 0, "Both", "Left only", "Right only"));
+        out.add(Option.toggle("label", "Show label", "Draw \"CPS:\" before the counts.", true));
+    }
+
+    private String text(int left, int right) {
+        String body;
+        switch (getOption("layout")) {
+            case 1: body = String.valueOf(left); break;
+            case 2: body = String.valueOf(right); break;
+            default: body = left + " | " + right;
+        }
+        return (getOption("label") != 0 ? "CPS: " : "") + body;
     }
 
     @Override
@@ -42,11 +58,11 @@ public class CpsModule extends HudModule {
             rightClicks.poll();
         }
         
-        drawPanel(context, "CPS: " + leftClicks.size() + " | " + rightClicks.size(), 0xFFFFFFFF);
+        drawPanel(context, text(leftClicks.size(), rightClicks.size()), 0xFFFFFFFF);
     }
     
     @Override
     public void renderDummy(DrawContext context) {
-        drawPanel(context, "CPS: 12 | 8", 0xFFFFFFFF);
+        drawPanel(context, text(12, 8), 0xFFFFFFFF);
     }
 }

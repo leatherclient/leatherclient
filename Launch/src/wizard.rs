@@ -69,6 +69,7 @@ pub fn view<'a>(
     active: Option<&'a str>,
     avatars: &'a HashMap<String, image::Handle>,
     polling_msa: bool,
+    t: f32,
 ) -> Element<'a, Message> {
     let header = container(
         row![
@@ -219,9 +220,6 @@ pub fn view<'a>(
             ..Default::default()
         })
         .clip(true);
-    let backdrop = container(space::horizontal())
-        .width(Fill)
-        .height(Fill)
-        .style(theme::flat(Color { a: 0.6, ..Color::BLACK }));
-    iced::widget::opaque(iced::widget::stack![backdrop, container(iced::widget::opaque(card)).center(Fill)])
+    let backdrop = crate::anim::backdrop(t, 0.6, None);
+    crate::anim::modal(t, backdrop, iced::widget::opaque(card))
 }

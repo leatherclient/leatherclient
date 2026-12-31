@@ -21,6 +21,7 @@ pub struct View<'a> {
     pub state: LaunchState,
     pub progress: f32,
     pub dropdown_open: bool,
+    pub menu_t: f32,
     pub background: Option<&'a image::Handle>,
     pub news: &'a news::Status,
     pub show_news: bool,
@@ -124,7 +125,10 @@ pub fn view<'a>(v: View<'a>) -> Element<'a, Message> {
             ),
         ]
         .spacing(6);
-        popup = Some(iced::widget::opaque(container(menu).width(260).max_height(320).padding(8).style(theme::dropdown)));
+        popup = Some(crate::anim::popup(
+            v.menu_t,
+            iced::widget::opaque(container(menu).width(260).max_height(320).padding(8).style(theme::dropdown)),
+        ));
     }
     section = section.push(launch_row);
 

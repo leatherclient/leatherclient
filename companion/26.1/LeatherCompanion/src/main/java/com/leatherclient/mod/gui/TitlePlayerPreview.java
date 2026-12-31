@@ -15,7 +15,6 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,7 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 // Draggable 3D-style player preview for the left side of the custom title screen. The model is
 // rendered in pure Java as projected, textured voxel quads through NanoVG (no world/entity
 // instance needed, so it works on the title screen and identically across MC versions).
-// It shows the player's skin, equipped back-paper (cape) and nametag with the equipped badge.
+// It shows the player's skin and equipped back-paper (cape).
 public class TitlePlayerPreview {
 
     private TitlePlayerPreview() {}
@@ -438,61 +437,6 @@ public class TitlePlayerPreview {
         NanoVgRenderer.fillPath(argb);
     }
 
-    // ---------- Nametag ----------
-
-    private static void drawNametag(float cx, float headTopY, String user,
-                                    LeatherNetworkClient net, Object profile, String badgeId) {
-        String name = user == null || user.isEmpty() ? "Player" : user;
-        int badgeImg = -1;
-        if (badgeId != null && !badgeId.isEmpty() && !"none".equalsIgnoreCase(badgeId)) {
-            String[] art = resolveBadge(net, profile, badgeId);
-            if (art != null) {
-                final String base = LeatherApi.assetBase();
-                final String fill = base + art[0], outline = base + art[1], color = art[2];
-                badgeImg = UiRender.asyncImage("leatherbadge:" + badgeId + ":" + color,
-                        () -> composeBadge(fill, outline, color));
-            }
-        }
-        float fs = 11f;
-        float nameW = UiRender.width(name, fs);
-        float badgeSize = 14f, gap = badgeImg >= 0 ? 5f : 0f;
-        float padX = 8f, h = 22f;
-        float bgW = padX * 2f + (badgeImg >= 0 ? badgeSize + gap : 0f) + nameW;
-        float x = cx - bgW / 2f;
-        float y = headTopY - 30f;
-        UiRender.roundedRect(Math.round(x), Math.round(y), Math.round(bgW), Math.round(h), 5f, 0xA6000000);
-        float curX = x + padX;
-        if (badgeImg >= 0) {
-            UiRender.image(badgeImg, Math.round(curX), Math.round(y + (h - badgeSize) / 2f),
-                    Math.round(badgeSize), Math.round(badgeSize), 0f, 1f);
-            curX += badgeSize + gap;
-        }
-        UiRender.text(name, Math.round(curX), Math.round(y + (h - fs) / 2f - 0.5f), 0xFFFFFFFF, fs);
-    }
-
-    private static String[] resolveBadge(LeatherNetworkClient net, Object profile, String badgeId) {
-        String color = strField(profile, "badgeColor");
-        String fill = null, outline = null;
-        if (net != null) {
-            try {
-                for (Object b : net.getBadgeCatalog()) {
-                    if (badgeId.equals(strField(b, "id"))) {
-                        fill = strField(b, "fillUrl");
-                        outline = strField(b, "outlineUrl");
-                        String c = strField(b, "color");
-                        if (c != null) color = c;
-                        break;
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        if (color == null || color.isEmpty()) color = "#9A9AA0";
-        if (fill == null || fill.isEmpty()) fill = "/assets/badges/fill.png";
-        if (outline == null || outline.isEmpty()) outline = "/assets/badges/outline.png";
-        return new String[]{fill, outline, color};
-    }
-
     private static String strField(Object obj, String name) {
         if (obj == null) return null;
         try {
@@ -641,51 +585,6 @@ public class TitlePlayerPreview {
         return new Pixels(dw, dh, px);
     }
 
-
-    private static byte[] composeBadge(String fillUrl, String outlineUrl, String colorHex) {
-        try {
-            BufferedImage fillImg = ImageIO.read(new ByteArrayInputStream(download(fillUrl)));
-            BufferedImage outlineImg = ImageIO.read(new ByteArrayInputStream(download(outlineUrl)));
-            if (fillImg == null || outlineImg == null) return null;
-            int w = fillImg.getWidth(), h = fillImg.getHeight();
-            int rgb = parseRgb(colorHex);
-            int tintR = (rgb >> 16) & 0xFF, tintG = (rgb >> 8) & 0xFF, tintB = rgb & 0xFF;
-            BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    int f = fillImg.getRGB(x, y);
-                    int o = x < outlineImg.getWidth() && y < outlineImg.getHeight() ? outlineImg.getRGB(x, y) : 0;
-                    float fa = ((f >>> 24) & 0xFF) / 255f;
-                    float oa = ((o >>> 24) & 0xFF) / 255f;
-                    float a = oa + fa * (1f - oa);
-                    if (a <= 0f) continue;
-                    int r = badgeChannel(fa, oa, a, tintR, (o >> 16) & 0xFF);
-                    int g = badgeChannel(fa, oa, a, tintG, (o >> 8) & 0xFF);
-                    int b = badgeChannel(fa, oa, a, tintB, o & 0xFF);
-                    out.setRGB(x, y, (Math.round(a * 255f) << 24) | (r << 16) | (g << 8) | b);
-                }
-            }
-            java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
-            ImageIO.write(out, "png", png);
-            return png.toByteArray();
-        } catch (Throwable t) {
-            return null;
-        }
-    }
-
-    private static int badgeChannel(float fa, float oa, float a, int tint, int outline) {
-        return Math.max(0, Math.min(255, Math.round((outline * oa + tint * fa * (1f - oa)) / a)));
-    }
-
-    private static int parseRgb(String hex) {
-        if (hex == null) return 0xFFFFFF;
-        String h = hex.startsWith("#") ? hex.substring(1) : hex;
-        try {
-            return h.length() == 6 ? Integer.parseInt(h, 16) : 0xFFFFFF;
-        } catch (NumberFormatException e) {
-            return 0xFFFFFF;
-        }
-    }
 
     private static byte[] download(String url) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();

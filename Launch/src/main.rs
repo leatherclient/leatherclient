@@ -190,6 +190,34 @@ pub enum Message {
     Shot(iced::window::Screenshot),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PageKey {
+    Skin,
+    Manager,
+    Tab(Tab),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ModalKey {
+    Security,
+    Notice,
+    Msa,
+    Prompt,
+    Confirm,
+    NewInstance,
+    Wizard,
+    Lightbox,
+    Skin,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuKey {
+    Play,
+    Avatar,
+    ShopFilter,
+    LeatherVersion,
+}
+
 struct Launcher {
     tab: Tab,
     launcher_dir: PathBuf,
@@ -223,6 +251,13 @@ struct Launcher {
     mods: mods::State,
     /// Eased progress and fade for the main window's progress card.
     anim: anim::Progress,
+    /// Fade-and-rise for main-window page switches.
+    page_anim: anim::Ease,
+    /// Entrance progress for the open modal, menu and toasts.
+    modal_anim: anim::Ease,
+    menu_anim: anim::Ease,
+    saved_anim: anim::Ease,
+    copied_anim: anim::Ease,
     new_instance: Option<new_instance::State>,
     notice: Option<String>,
     security_notice: Option<leather_core::updater::SecurityNotice>,
@@ -315,6 +350,11 @@ impl Default for Launcher {
             shots: screenshots::State::default(),
             mods: mods::State::default(),
             anim: anim::Progress::default(),
+            page_anim: anim::Ease::default(),
+            modal_anim: anim::Ease::default(),
+            menu_anim: anim::Ease::default(),
+            saved_anim: anim::Ease::default(),
+            copied_anim: anim::Ease::default(),
             new_instance: None,
             notice: None,
             security_notice: None,
@@ -361,6 +401,77 @@ fn selected_id_or_default(id: &Option<String>) -> &str {
 
 impl Launcher {
     fn update(&mut self, message: Message) -> Task<Message> {
+        let before = self.page_key();
+        let modal_before = self.modal_key();
+        let menu_before = self.menu_key();
+        let was_saved = self.saved;
+        let task = self.update_inner(message);
+        if self.page_key() != before {
+            self.page_anim.start();
+        }
+        let modal_after = self.modal_key();
+        if modal_after != modal_before && modal_after.is_some() {
+            self.modal_anim.start();
+        }
+        let menu_after = self.menu_key();
+        if menu_after != menu_before && menu_after.is_some() {
+            self.menu_anim.start();
+        }
+        if self.saved && !was_saved {
+            self.saved_anim.start();
+        }
+        task
+    }
+
+    fn modal_key(&self) -> Option<ModalKey> {
+        if self.security_notice.is_some() {
+            Some(ModalKey::Security)
+        } else if self.notice.is_some() {
+            Some(ModalKey::Notice)
+        } else if self.msa_code.is_some() {
+            Some(ModalKey::Msa)
+        } else if self.prompt.is_some() {
+            Some(ModalKey::Prompt)
+        } else if self.confirm.is_some() {
+            Some(ModalKey::Confirm)
+        } else if self.new_instance.is_some() {
+            Some(ModalKey::NewInstance)
+        } else if self.wizard.is_some() {
+            Some(ModalKey::Wizard)
+        } else if self.tab == Tab::Screenshots && self.shots.viewer.is_some() {
+            Some(ModalKey::Lightbox)
+        } else if self.skin.modal_open() {
+            Some(ModalKey::Skin)
+        } else {
+            None
+        }
+    }
+
+    fn menu_key(&self) -> Option<MenuKey> {
+        if self.dropdown_open {
+            Some(MenuKey::Play)
+        } else if self.net.avatar_menu {
+            Some(MenuKey::Avatar)
+        } else if self.net.shop.filter_open {
+            Some(MenuKey::ShopFilter)
+        } else if self.new_instance.as_ref().is_some_and(|n| n.leather_dropdown) {
+            Some(MenuKey::LeatherVersion)
+        } else {
+            None
+        }
+    }
+
+    fn page_key(&self) -> PageKey {
+        if self.skin.open {
+            PageKey::Skin
+        } else if self.managers.contains_key(&self.main_id) {
+            PageKey::Manager
+        } else {
+            PageKey::Tab(self.tab)
+        }
+    }
+
+    fn update_inner(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::TabSelected(tab) => {
                 self.managers.remove(&self.main_id);
@@ -571,9 +682,16 @@ impl Launcher {
             Message::Mods(msg) => return self.update_mods(msg),
             Message::Shots(msg) => return self.update_shots(msg),
             Message::Anim(now) => {
+                self.page_anim.tick(now);
+                self.modal_anim.tick(now);
+                self.menu_anim.tick(now);
+                self.saved_anim.tick(now);
+                self.copied_anim.tick(now);
+                self.shots.notice_anim.tick(now);
                 let (busy, installing) = self.main_busy();
                 self.anim.tick(now, busy, installing.then_some(self.progress));
                 for m in self.managers.values_mut() {
+                    m.notice_anim.tick(now);
                     let busy = m.launching || m.installing;
                     m.anim.tick(now, busy, m.installing.then_some(m.progress));
                 }
@@ -747,6 +865,7 @@ impl Launcher {
             }
             Message::CopyCode(code) => {
                 self.code_copied = true;
+                self.copied_anim.start();
                 return Task::batch([
                     iced::clipboard::write(code),
                     Task::perform(tokio::time::sleep(std::time::Duration::from_secs(2)), |_| Message::CodeCopiedReset),
@@ -1088,6 +1207,15 @@ impl Launcher {
     }
 
     fn update_shots(&mut self, msg: screenshots::Msg) -> Task<Message> {
+        let before = self.shots.notice.clone();
+        let task = self.update_shots_inner(msg);
+        if self.shots.notice != before && self.shots.notice.is_some() {
+            self.shots.notice_anim.start();
+        }
+        task
+    }
+
+    fn update_shots_inner(&mut self, msg: screenshots::Msg) -> Task<Message> {
         use screenshots::Msg::*;
         let s = &mut self.shots;
         match msg {
@@ -2055,6 +2183,18 @@ impl Launcher {
     }
 
     fn update_manager(&mut self, wid: iced::window::Id, msg: manager::Msg) -> Task<Message> {
+        let before = self.managers.get(&wid).and_then(|m| m.notice.clone());
+        let task = self.update_manager_inner(wid, msg);
+        let after = self.managers.get(&wid).and_then(|m| m.notice.clone());
+        if after.is_some() && after != before {
+            if let Some(m) = self.managers.get_mut(&wid) {
+                m.notice_anim.start();
+            }
+        }
+        task
+    }
+
+    fn update_manager_inner(&mut self, wid: iced::window::Id, msg: manager::Msg) -> Task<Message> {
         use manager::Msg::*;
         if matches!(msg, Close) {
             self.managers.remove(&wid);
@@ -3633,9 +3773,20 @@ impl Launcher {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        // Progress animation frames, only while a launch/install is running or its card is fading.
-        let animating = self.anim.active(self.main_busy().0) || self.managers.values().any(|m| m.anim.active(m.launching || m.installing));
-        let anim = if animating { iced::time::every(anim::FRAME).map(Message::Anim) } else { Subscription::none() };
+        // Page/progress animation frames, only while something is moving; an idle launcher stays off the timer.
+        let smooth = self.page_anim.active()
+            || self.modal_anim.active()
+            || self.menu_anim.active()
+            || self.saved_anim.active()
+            || self.copied_anim.active()
+            || self.shots.notice_anim.active()
+            || self.managers.values().any(|m| m.notice_anim.active());
+        let animating = smooth || self.anim.active(self.main_busy().0) || self.managers.values().any(|m| m.anim.active(m.launching || m.installing));
+        let anim = if animating {
+            iced::time::every(if smooth { anim::SMOOTH_FRAME } else { anim::FRAME }).map(Message::Anim)
+        } else {
+            Subscription::none()
+        };
         let lightbox_keys = if self.tab == Tab::Screenshots && self.shots.viewer.is_some() {
             iced::keyboard::listen().filter_map(|event| match event {
                 iced::keyboard::Event::KeyPressed { key: iced::keyboard::Key::Named(k), .. } => match k {
@@ -3727,8 +3878,10 @@ impl Launcher {
             };
         }
         let manager_open = self.managers.contains_key(&self.main_id);
+        let modal_t = self.modal_anim.eased();
+        let menu_t = self.menu_anim.eased();
         let body: Element<'_, Message> = if self.skin.open {
-            skin::view(&self.skin)
+            skin::view(&self.skin, modal_t)
         } else {
             match self.managers.get(&self.main_id) {
             Some(m) => manager::view(m, self.instances.iter().find(|i| i.id == m.instance_id), !self.prefs.disable_instance_manager_overview, self.prefs.instance_manager_header_bottom),
@@ -3739,13 +3892,14 @@ impl Launcher {
                     state: self.launch_state,
                     progress: self.progress,
                     dropdown_open: self.dropdown_open,
+                    menu_t,
                     background: self.background.as_ref(),
                     news: &self.news,
                     show_news: self.prefs.show_home_news,
                 }),
                 Tab::Dev => devtools::dev_view(&self.devtools, &self.instances),
                 Tab::Beta => devtools::beta_view(&self.devtools, &self.instances),
-                Tab::Network => network::view(&self.net, self.active_account()),
+                Tab::Network => network::view(&self.net, self.active_account(), menu_t),
                 Tab::Mods => mods::view(&self.mods, &self.instances),
                 Tab::Screenshots => screenshots::view(&self.shots, &self.instances),
                 Tab::GameConfig => config::view(&self.config, &self.instances),
@@ -3757,7 +3911,7 @@ impl Launcher {
                     avatars: &self.account_avatars,
                     polling_msa: self.msa_handle.is_some(),
                     prefs: &self.prefs,
-                    saved: self.saved,
+                    saved_t: if self.saved { self.saved_anim.eased() } else { 0.0 },
                     log_text: &self.log_text,
                     log_path: &self.log_path,
                     launcher_dir: self.launcher_dir.to_str().unwrap_or(""),
@@ -3780,6 +3934,8 @@ impl Launcher {
             },
             }
         };
+
+        let body: Element<'_, Message> = self.page_anim.wrap(body);
 
         let badge = if self.dev { Some("DEV") } else if self.beta { Some("BETA") } else { None };
         let can_change_skin = match self.active_account() {
@@ -3816,21 +3972,22 @@ impl Launcher {
             .height(Fill)
             .style(theme::app_background);
         let overlay: Option<Element<'_, Message>> = if let Some(sec) = &self.security_notice {
-            Some(settings::security_notice_modal(sec, self.security_installing, self.security_error.as_deref()))
+            Some(settings::security_notice_modal(sec, self.security_installing, self.security_error.as_deref(), modal_t))
         } else if let Some(n) = &self.notice {
-            Some(settings::notice_modal(n))
+            Some(settings::notice_modal(n, modal_t))
         } else if let Some(code) = &self.msa_code {
-            Some(settings::msa_modal(code, self.code_copied))
+            let copied_t = if self.code_copied { self.copied_anim.eased() } else { 0.0 };
+            Some(settings::msa_modal(code, self.code_copied, copied_t, modal_t))
         } else if let Some(p) = &self.prompt {
-            Some(settings::prompt_modal(p))
+            Some(settings::prompt_modal(p, modal_t))
         } else if let Some((msg, _)) = &self.confirm {
-            Some(settings::confirm_modal(msg, self.confirm_label))
+            Some(settings::confirm_modal(msg, self.confirm_label, modal_t))
         } else if let Some(ni) = &self.new_instance {
-            Some(new_instance::view(ni))
+            Some(new_instance::view(ni, modal_t, menu_t))
         } else if let Some(w) = &self.wizard {
-            Some(wizard::view(w, &self.logo, &self.accounts, self.active_account.as_deref(), &self.account_avatars, self.msa_handle.is_some()))
+            Some(wizard::view(w, &self.logo, &self.accounts, self.active_account.as_deref(), &self.account_avatars, self.msa_handle.is_some(), modal_t))
         } else if self.tab == Tab::Screenshots {
-            screenshots::lightbox(&self.shots, &self.instances)
+            screenshots::lightbox(&self.shots, &self.instances, modal_t)
         } else {
             None
         };

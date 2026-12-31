@@ -1,8 +1,6 @@
 package com.leatherclient.mod.mixin;
 
 import net.minecraft.client.particle.ParticleManager;
-import net.minecraft.client.render.Camera;
-import net.minecraft.client.render.LightmapTextureManager;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;

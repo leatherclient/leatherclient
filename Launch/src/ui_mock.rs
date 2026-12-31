@@ -498,6 +498,7 @@ pub fn apply_mock_data(l: &mut Launcher) -> MockSnapshot {
         oldest_first: false,
         viewer: None,
         notice: None,
+        notice_anim: Default::default(),
     };
 
     l.config = config::State::default();

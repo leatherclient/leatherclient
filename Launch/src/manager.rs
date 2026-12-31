@@ -139,6 +139,8 @@ pub struct State {
     pub step: Option<String>,
     /// Eased progress / shimmer while launching or installing.
     pub anim: crate::anim::Progress,
+    /// Entrance progress for the inline notice.
+    pub notice_anim: crate::anim::Ease,
     pub notice: Option<String>,
     pub error: Option<String>,
     pub update_status: Option<String>,
@@ -169,6 +171,7 @@ impl State {
             progress: 0.0,
             step: None,
             anim: Default::default(),
+            notice_anim: Default::default(),
             notice: None,
             error: None,
             update_status: None,
@@ -462,7 +465,9 @@ pub fn view<'a>(s: &'a State, inst: Option<&'a Instance>, show_overview: bool, h
     if let Some(e) = &s.error {
         header_col = header_col.push(text(e.as_str()).size(13).color(theme::RED_SOFT));
     } else if let Some(n) = &s.notice {
-        header_col = header_col.push(text(n.as_str()).size(13).color(theme::GREEN));
+        let t = s.notice_anim.eased();
+        let el: Element<'a, Message> = text(n.as_str()).size(13).color(Color { a: t, ..theme::GREEN }).into();
+        header_col = header_col.push(crate::anim::slide_in(t, 16.0, el));
     }
     let header: Element<'a, Message> = if header_bottom {
         column![

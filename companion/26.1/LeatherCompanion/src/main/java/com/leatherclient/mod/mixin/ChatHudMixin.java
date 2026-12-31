@@ -4,7 +4,6 @@ import com.leatherclient.bridge.TextCompat;
 import com.leatherclient.mod.api.LeatherApi;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.ChatComponent;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.spongepowered.asm.mixin.Mixin;

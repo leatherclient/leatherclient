@@ -64,7 +64,7 @@ pub fn package_logs(ctx: &LogContext<'_>) -> Result<PackagedLogs, String> {
     let mut zip = zip::ZipWriter::new(file);
 
     let mut files = 0usize;
-    let mut add = |zip: &mut zip::ZipWriter<std::fs::File>, name: &str, path: &Path| -> usize {
+    let add = |zip: &mut zip::ZipWriter<std::fs::File>, name: &str, path: &Path| -> usize {
         match read_capped(path) {
             Some(data) if !data.is_empty() => {
                 let wrote = zip

@@ -4,7 +4,6 @@ import com.leatherclient.bridge.TextCompat;
 import com.leatherclient.mod.api.LeatherApi;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.hud.ChatHud;
-import net.minecraft.text.MutableText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import org.spongepowered.asm.mixin.Mixin;

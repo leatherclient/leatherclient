@@ -5,6 +5,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.DeltaTracker;
 
+import java.util.List;
+
 public class SpeedModule extends HudModule {
     /** Low-pass factor: raw per-tick speed jitters badly, this is the readability/latency trade. */
     private static final double SMOOTHING = 0.3;
@@ -15,6 +17,19 @@ public class SpeedModule extends HudModule {
 
     public SpeedModule() {
         super("Speed", 10, 190);
+    }
+
+    @Override
+    protected void defineOptions(List<Option> out) {
+        out.add(Option.choice("unit", "Unit", "Speed unit.", 0, "b/s", "km/h", "b/t"));
+        out.add(Option.toggle("label", "Show label", "Draw \"Speed:\" before the value.", true));
+    }
+
+    private String format(double blocksPerSecond) {
+        int unit = getOption("unit");
+        double shown = unit == 1 ? blocksPerSecond * 3.6 : unit == 2 ? blocksPerSecond / 20.0 : blocksPerSecond;
+        String suffix = unit == 1 ? " km/h" : unit == 2 ? " b/t" : " b/s";
+        return (getOption("label") != 0 ? "Speed: " : "") + (Math.round(shown * 100.0) / 100.0) + suffix;
     }
 
     @Override
@@ -50,11 +65,11 @@ public class SpeedModule extends HudModule {
             double live = com.leatherclient.bridge.EntityCompat.getSpeed(player);
             if (live > 0.0) currentSpeed = live;
         }
-        drawPanel(context, "Speed: " + (Math.round(currentSpeed * 100.0) / 100.0) + " b/s", 0xFFFFFFFF);
+        drawPanel(context, format(currentSpeed), 0xFFFFFFFF);
     }
 
     @Override
     public void renderDummy(GuiGraphicsExtractor context) {
-        drawPanel(context, "Speed: 5.61 b/s", 0xFFFFFFFF);
+        drawPanel(context, format(5.61), 0xFFFFFFFF);
     }
 }

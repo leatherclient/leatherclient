@@ -3,27 +3,8 @@ package com.leatherclient.mod.util;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.render.*;
-import org.joml.Matrix4f;
 
 public class RoundedUtil {
-
-    // We cache the sine/cosine values for perfectly optimized corners
-    private static final int CORNER_RESOLUTION = 12; // High quality, low vertex count
-    private static final float[] CORNER_X = new float[CORNER_RESOLUTION + 1];
-    private static final float[] CORNER_Y = new float[CORNER_RESOLUTION + 1];
-    private static final int PERIMETER_POINTS = (CORNER_RESOLUTION + 1) * 4;
-
-    // Reused every call instead of allocating - render thread only, never touched concurrently
-    private static final float[] scratchX = new float[PERIMETER_POINTS];
-    private static final float[] scratchY = new float[PERIMETER_POINTS];
-
-    static {
-        for (int i = 0; i <= CORNER_RESOLUTION; i++) {
-            double angle = (Math.PI / 2) * (i / (double) CORNER_RESOLUTION);
-            CORNER_X[i] = (float) Math.sin(angle);
-            CORNER_Y[i] = (float) Math.cos(angle);
-        }
-    }
 
     // Shared batch: lets many rounded rects in the same frame share one shader bind / blend
     // toggle / draw call instead of paying that GPU state-change cost per shape.
@@ -103,60 +84,4 @@ public class RoundedUtil {
         }
     }
 
-    private static void computePerimeter(float x, float y, float width, float height, float radius) {
-        int idx = 0;
-
-        float trX = x + width - radius;
-        float trY = y + radius;
-        for (int i = 0; i <= CORNER_RESOLUTION; i++) {
-            scratchX[idx] = trX + CORNER_X[i] * radius;
-            scratchY[idx] = trY - CORNER_Y[i] * radius;
-            idx++;
-        }
-
-        float brX = x + width - radius;
-        float brY = y + height - radius;
-        for (int i = 0; i <= CORNER_RESOLUTION; i++) {
-            scratchX[idx] = brX + CORNER_Y[i] * radius;
-            scratchY[idx] = brY + CORNER_X[i] * radius;
-            idx++;
-        }
-
-        float blX = x + radius;
-        float blY = y + height - radius;
-        for (int i = 0; i <= CORNER_RESOLUTION; i++) {
-            scratchX[idx] = blX - CORNER_X[i] * radius;
-            scratchY[idx] = blY + CORNER_Y[i] * radius;
-            idx++;
-        }
-
-        float tlX = x + radius;
-        float tlY = y + radius;
-        for (int i = 0; i <= CORNER_RESOLUTION; i++) {
-            scratchX[idx] = tlX - CORNER_Y[i] * radius;
-            scratchY[idx] = tlY - CORNER_X[i] * radius;
-            idx++;
-        }
-    }
-
-    // Same geometry as the old triangle-fan, just triangulated explicitly so unrelated
-    // rounded rects can share one buffer/draw call without one fan "eating" the next.
-    private static void emitRoundedRect(BufferBuilder builder, Matrix4f matrix, float x, float y, float width, float height, float radius, int color) {
-        int r = (color >> 16) & 255;
-        int g = (color >> 8) & 255;
-        int b = color & 255;
-        int a = (color >> 24) & 255;
-
-        computePerimeter(x, y, width, height, radius);
-
-        float centerX = x + width / 2;
-        float centerY = y + height / 2;
-
-        for (int i = 0; i < PERIMETER_POINTS; i++) {
-            int j = (i + 1) % PERIMETER_POINTS;
-            builder.vertex(matrix, centerX, centerY, 0.0F).color(r, g, b, a);
-            builder.vertex(matrix, scratchX[i], scratchY[i], 0.0F).color(r, g, b, a);
-            builder.vertex(matrix, scratchX[j], scratchY[j], 0.0F).color(r, g, b, a);
-        }
-    }
 }

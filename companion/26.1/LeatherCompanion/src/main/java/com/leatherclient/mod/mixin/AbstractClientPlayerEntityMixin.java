@@ -11,18 +11,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(AbstractClientPlayer.class)
 public class AbstractClientPlayerEntityMixin {
 
-    private static final class CachedSkin {
-        final String key;
-        final PlayerSkin resolved;
-        final int generation;
-        CachedSkin(String key, PlayerSkin resolved) {
-            this.key = key;
-            this.resolved = resolved;
-            this.generation = com.leatherclient.mod.api.LeatherApi.generation();
-        }
-    }
 
-    private static final java.util.Map<java.util.UUID, CachedSkin> SKIN_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<java.util.UUID, Object[]> SKIN_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Set<java.util.UUID> LOGGED = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @Inject(method = "getSkin", at = @At("RETURN"), cancellable = true, require = 0)
@@ -54,9 +44,9 @@ public class AbstractClientPlayerEntityMixin {
         String key = (dynamicCape != null ? dynamicCape.toString() : "-") + "|"
             + (custom != null ? custom.texture + ":" + custom.model + ":" + custom.updatedAt : "-");
         java.util.UUID uuid = player.getUUID();
-        CachedSkin cached = SKIN_CACHE.get(uuid);
-        if (cached != null && cached.generation == com.leatherclient.mod.api.LeatherApi.generation() && key.equals(cached.key)) {
-            cir.setReturnValue(cached.resolved);
+        Object[] cached = SKIN_CACHE.get(uuid);
+        if (cached != null && (int) cached[2] == com.leatherclient.mod.api.LeatherApi.generation() && key.equals(cached[0])) {
+            cir.setReturnValue((PlayerSkin) cached[1]);
             return;
         }
 
@@ -66,7 +56,7 @@ public class AbstractClientPlayerEntityMixin {
             custom != null ? custom.model : null,
             dynamicCape,
             dynamicCape);
-        SKIN_CACHE.put(uuid, new CachedSkin(key, modified));
+        SKIN_CACHE.put(uuid, new Object[]{key, modified, com.leatherclient.mod.api.LeatherApi.generation()});
         cir.setReturnValue(modified);
     }
 }

@@ -5233,6 +5233,7 @@ pub async fn launch_game(
         .spawn()
         .map_err(|e| format!("Failed to launch game: {}", e))?;
 
+    #[cfg(target_os = "windows")]
     let game_pid = child.id();
 
     #[cfg(target_os = "windows")]
@@ -6257,7 +6258,7 @@ pub fn open_screenshot(state: State<'_, AppState>, path: String) -> Result<(), S
 }
 
 pub fn get_screenshots(
-    app: AppHandle,
+    _app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<ScreenshotInfo>, String> {
     let mut screenshots = Vec::new();

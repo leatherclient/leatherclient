@@ -107,7 +107,6 @@ pub struct State {
     pub badges: Vec<Badge>,
     pub inv: Inventory,
     pub images: HashMap<String, image::Handle>,
-    pub status: String,
     pub extra: crate::network_more::Extra,
     pub shop: crate::shop::State,
 }
@@ -214,7 +213,7 @@ fn network_account_type(t: &str) -> &'static str {
     if t == "offline" || t == "cracked" { "cracked" } else { "msa" }
 }
 
-pub fn view<'a>(s: &'a State, active: Option<&'a Account>) -> Element<'a, Message> {
+pub fn view<'a>(s: &'a State, active: Option<&'a Account>, menu_t: f32) -> Element<'a, Message> {
     let sub: Element<'a, Message> = match &s.user {
         Some(u) => row![
             text("Signed in as ").size(13).color(theme::TEXT_MUTED),
@@ -308,7 +307,7 @@ pub fn view<'a>(s: &'a State, active: Option<&'a Account>) -> Element<'a, Messag
         })
         .into()
     } else {
-        main_view(s)
+        main_view(s, menu_t)
     };
 
     let page = container(column![head, space::vertical().height(28), body].height(Fill)).padding([32, 40]).width(Fill).height(Fill);
@@ -332,7 +331,7 @@ pub fn view<'a>(s: &'a State, active: Option<&'a Account>) -> Element<'a, Messag
         stack![
             page,
             backdrop,
-            container(iced::widget::opaque(menu)).width(Fill).align_x(Alignment::End).padding(iced::Padding { top: 80.0, right: 40.0, ..Default::default() }),
+            container(crate::anim::popup(menu_t, iced::widget::opaque(menu))).width(Fill).align_x(Alignment::End).padding(iced::Padding { top: 80.0, right: 40.0, ..Default::default() }),
         ]
         .into()
     } else {
@@ -418,7 +417,7 @@ fn seg<'a>(current: Tab) -> Element<'a, Message> {
         .into()
 }
 
-fn main_view<'a>(s: &'a State) -> Element<'a, Message> {
+fn main_view<'a>(s: &'a State, menu_t: f32) -> Element<'a, Message> {
     let content: Element<'a, Message> = match s.tab {
         Tab::Inventory => inventory(s),
         Tab::Info => crate::network_more::info(),
@@ -433,7 +432,7 @@ fn main_view<'a>(s: &'a State) -> Element<'a, Message> {
             s.inv.items.len(),
             s.extra.balance,
         ),
-        Tab::Shop => container(crate::shop::view(&s.shop, &s.inv.items, s.extra.balance, &s.images)).padding(26).width(Fill).style(theme::panel).into(),
+        Tab::Shop => container(crate::shop::view(&s.shop, &s.inv.items, s.extra.balance, &s.images, menu_t)).padding(26).width(Fill).style(theme::panel).into(),
     };
     column![
         seg(s.tab),

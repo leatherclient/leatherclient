@@ -1,17 +1,20 @@
 package com.leatherclient.mod.hud.modules;
 
-import com.leatherclient.bridge.InputCompat;
 import com.leatherclient.mod.hud.HudModule;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 
-public class ToggleSprintModule extends HudModule {
+import java.util.List;
 
-    @Override
-    public boolean isMovable() { return false; } // not a draggable HUD element
+public class ToggleSprintModule extends HudModule {
 
     public ToggleSprintModule() {
         super("Toggle Sprint", 10, 150);
+    }
+
+    @Override
+    protected void defineOptions(List<Option> out) {
+        out.add(Option.toggle("hud", "Show sprint HUD", "Draw the sprinting status label.", true));
     }
 
     @Override
@@ -29,7 +32,7 @@ public class ToggleSprintModule extends HudModule {
 
     @Override
     public void render(DrawContext context, net.minecraft.client.render.RenderTickCounter tickCounter) {
-        if (!isEnabled()) return;
+        if (!isEnabled() || getOption("hud") == 0) return;
         MinecraftClient client = MinecraftClient.getInstance();
         Object player = com.leatherclient.bridge.RenderCompat.getPlayer(client);
         if (player == null) return;
@@ -39,6 +42,6 @@ public class ToggleSprintModule extends HudModule {
 
     @Override
     public void renderDummy(DrawContext context) {
-        drawPanel(context, "[Sprinting (Toggled)]", 0xFFFFFFFF);
+        if (getOption("hud") != 0) drawPanel(context, "[Sprinting (Toggled)]", 0xFFFFFFFF);
     }
 }

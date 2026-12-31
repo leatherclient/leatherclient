@@ -9,7 +9,6 @@ import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.File;
 import java.io.FileReader;
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.nio.file.Files;
@@ -34,6 +33,7 @@ public class LeatherConfig {
         public int keybind = -1;
         public int anchor;   // x and y are measured from this point; see HudModule
         public int scale;    // percent; 0 in configs from before it existed
+        public Map<String, Integer> options = new HashMap<>();
 
         public ModuleState(int x, int y, boolean enabled, int keybind, int anchor, int scale) {
             this.x = x;
@@ -91,15 +91,14 @@ public class LeatherConfig {
         public boolean titleLeatherUi = true;   // custom Leather home screen; off = vanilla title
         public boolean titleShowSkin = true;
         public boolean titleShowButtons = true;
-        public int titleSkinScale = 100;       // percent, 40..110 in steps of 5
-        public int titleCosDx = 0, titleCosDy = 0;       // Leather Cosmetics button offset from default
-        public int titleSkinBtnDx = 0, titleSkinBtnDy = 0; // Skin button offset from default
+        public int titleSkinScale = 60;        // percent, 40..110 in steps of 5
+        public int titleCosDx = 0, titleCosDy = 0;       // Cosmetics button offset from default
         public boolean titleShowLogo = true, titleShowTitle = true;
         public boolean titleShowSingleplayer = true, titleShowMultiplayer = true, titleShowOptions = true;
         public boolean titleShowAccount = true, titleShowNetwork = true, titleShowQuit = true, titleShowVersion = true;
         public int titleDim = 0;               // background dim percent, 0..80 in steps of 5
         public boolean titleDimSet = false;
-        public boolean titleSpin = true;       // idle model turntable spin
+        public boolean titleSpin = false;      // idle model turntable spin
         public int titleLogoSize = 64;         // logo size in GUI units, 36..96 in steps of 4
         public Map<String, int[]> titleOffsets = new HashMap<>();
         public Map<String, int[]> titleSizes = new HashMap<>();
@@ -195,7 +194,7 @@ public class LeatherConfig {
         }
         markDirty();
     }
-    public static boolean isTitleSpin() { return configInstance == null || configInstance.titleSpin; }
+    public static boolean isTitleSpin() { return configInstance != null && configInstance.titleSpin; }
     public static void setTitleSpin(boolean v) { if (configInstance != null) configInstance.titleSpin = v; markDirty(); }
     public static int getTitleLogoSize() {
         int v = configInstance == null ? 64 : configInstance.titleLogoSize;
@@ -209,7 +208,6 @@ public class LeatherConfig {
 
     public static int getTitleOffsetDx(String key) {
         if ("cosmetics".equals(key)) return getTitleCosDx();
-        if ("skinBtn".equals(key)) return getTitleSkinBtnDx();
         if (configInstance == null || configInstance.titleOffsets == null) return 0;
         int[] o = configInstance.titleOffsets.get(key);
         return o == null || o.length < 2 ? 0 : clampOffset(o[0]);
@@ -217,7 +215,6 @@ public class LeatherConfig {
 
     public static int getTitleOffsetDy(String key) {
         if ("cosmetics".equals(key)) return getTitleCosDy();
-        if ("skinBtn".equals(key)) return getTitleSkinBtnDy();
         if (configInstance == null || configInstance.titleOffsets == null) return 0;
         int[] o = configInstance.titleOffsets.get(key);
         return o == null || o.length < 2 ? 0 : clampOffset(o[1]);
@@ -225,7 +222,6 @@ public class LeatherConfig {
 
     public static void setTitleOffset(String key, int dx, int dy) {
         if ("cosmetics".equals(key)) { setTitleCosOffset(dx, dy); return; }
-        if ("skinBtn".equals(key)) { setTitleSkinBtnOffset(dx, dy); return; }
         if (configInstance != null) {
             if (configInstance.titleOffsets == null) configInstance.titleOffsets = new HashMap<>();
             configInstance.titleOffsets.put(key, new int[]{clampOffset(dx), clampOffset(dy)});
@@ -386,7 +382,7 @@ public class LeatherConfig {
     }
 
     public static int getTitleSkinScale() {
-        int v = configInstance == null ? 100 : configInstance.titleSkinScale;
+        int v = configInstance == null ? 60 : configInstance.titleSkinScale;
         v = Math.max(40, Math.min(110, v));
         return Math.round(v / 5f) * 5;
     }
@@ -402,18 +398,11 @@ public class LeatherConfig {
 
     public static int getTitleCosDx() { return configInstance == null ? 0 : clampOffset(configInstance.titleCosDx); }
     public static int getTitleCosDy() { return configInstance == null ? 0 : clampOffset(configInstance.titleCosDy); }
-    public static int getTitleSkinBtnDx() { return configInstance == null ? 0 : clampOffset(configInstance.titleSkinBtnDx); }
-    public static int getTitleSkinBtnDy() { return configInstance == null ? 0 : clampOffset(configInstance.titleSkinBtnDy); }
 
     private static int clampOffset(int v) { return Math.max(-3000, Math.min(3000, v)); }
 
     public static void setTitleCosOffset(int dx, int dy) {
         if (configInstance != null) { configInstance.titleCosDx = clampOffset(dx); configInstance.titleCosDy = clampOffset(dy); }
-        markDirty();
-    }
-
-    public static void setTitleSkinBtnOffset(int dx, int dy) {
-        if (configInstance != null) { configInstance.titleSkinBtnDx = clampOffset(dx); configInstance.titleSkinBtnDy = clampOffset(dy); }
         markDirty();
     }
 
@@ -435,15 +424,14 @@ public class LeatherConfig {
         if (configInstance != null) {
             configInstance.titleShowSkin = true;
             configInstance.titleShowButtons = true;
-            configInstance.titleSkinScale = 100;
+            configInstance.titleSkinScale = 60;
             configInstance.titleCosDx = 0; configInstance.titleCosDy = 0;
-            configInstance.titleSkinBtnDx = 0; configInstance.titleSkinBtnDy = 0;
             configInstance.titleShowLogo = true; configInstance.titleShowTitle = true;
             configInstance.titleShowSingleplayer = true; configInstance.titleShowMultiplayer = true; configInstance.titleShowOptions = true;
             configInstance.titleShowAccount = true; configInstance.titleShowNetwork = true; configInstance.titleShowQuit = true;
             configInstance.titleShowVersion = true;
             configInstance.titleDim = 30;
-            configInstance.titleSpin = true;
+            configInstance.titleSpin = false;
             configInstance.titleLogoSize = 64;
             configInstance.titleOffsets = new HashMap<>();
             configInstance.titleSizes = new HashMap<>();
@@ -677,6 +665,11 @@ public static boolean isSuperDuperFastMode() {
                         module.setEnabled(state.enabled);
                         module.setKeybind(state.keybind);
                     }
+                    module.loadOptionValues(state != null ? state.options : null);
+                    if (module instanceof com.leatherclient.mod.hud.modules.ZoomModule
+                            && (state == null || state.options == null || !state.options.containsKey("hold"))) {
+                        module.setOption("hold", config.zoomHoldToZoom ? 1 : 0); // pre-options configs
+                    }
                 }
                 
                 com.leatherclient.mod.hud.modules.CrosshairModule crosshair = HudManager.getModule(com.leatherclient.mod.hud.modules.CrosshairModule.class);
@@ -684,11 +677,6 @@ public static boolean isSuperDuperFastMode() {
                     if (config.crosshairGrid != null) crosshair.grid = config.crosshairGrid;
                     crosshair.color = config.crosshairColor;
                     crosshair.size = config.crosshairSize;
-                }
-
-                com.leatherclient.mod.hud.modules.ZoomModule zoom = HudManager.getModule(com.leatherclient.mod.hud.modules.ZoomModule.class);
-                if (zoom != null) {
-                    zoom.holdToZoom = config.zoomHoldToZoom;
                 }
             }
             LeatherCompanionClient.LOGGER.info("Loaded Leather config from " + CONFIG_FILE.getAbsolutePath());
@@ -742,7 +730,9 @@ public static boolean isSuperDuperFastMode() {
     private static synchronized String snapshot() {
         try {
             for (HudModule module : HudManager.getModules()) {
-                configInstance.modules.put(module.getName(), new ModuleState(module.getOffsetX(), module.getOffsetY(), module.isEnabled(), module.getKeybind(), module.getAnchor(), module.getScalePercent()));
+                ModuleState state = new ModuleState(module.getOffsetX(), module.getOffsetY(), module.isEnabled(), module.getKeybind(), module.getAnchor(), module.getScalePercent());
+                state.options = module.exportOptionValues();
+                configInstance.modules.put(module.getName(), state);
             }
 
             com.leatherclient.mod.hud.modules.CrosshairModule crosshair = HudManager.getModule(com.leatherclient.mod.hud.modules.CrosshairModule.class);
@@ -754,7 +744,7 @@ public static boolean isSuperDuperFastMode() {
 
             com.leatherclient.mod.hud.modules.ZoomModule zoom = HudManager.getModule(com.leatherclient.mod.hud.modules.ZoomModule.class);
             if (zoom != null) {
-                configInstance.zoomHoldToZoom = zoom.holdToZoom;
+                configInstance.zoomHoldToZoom = zoom.getOption("hold") != 0;
             }
 
             String json = GSON.toJson(configInstance);

@@ -87,8 +87,7 @@ public final class VanillaScreenTheme {
     private static final String GLASS_DRAW = null; // unused
 
     public static boolean shouldTheme(Screen screen) {
-        if (com.leatherclient.mod.util.NanoOverlay.vulkanMode()) return false;
-        return shouldThemeOnOpenGl(screen);
+        return false;
     }
 
     private static boolean shouldThemeOnOpenGl(Screen screen) {
@@ -518,7 +517,6 @@ public final class VanillaScreenTheme {
     // Called from ScreenMixin at the tail of Screen.renderBackground (after vanilla's background,
     // before the screen's widgets are drawn) so the image sits behind labels and text fields.
     public static void renderBackgroundImage(GuiGraphicsExtractor context, Screen screen) {
-        if (!shouldTheme(screen)) return;
         String id = screen.getClass().getName();
         if (!LeatherConfig.isScreenLeatherUi(id)) return;
         String path = LeatherConfig.getScreenBackground(id);
@@ -657,16 +655,6 @@ public final class VanillaScreenTheme {
         if (hover) track = MenuTheme.mix(track, 0xFFFFFFFF, 0.10f);
         UiRender.roundedRect(x, y, sw, sh, sh / 2f, track);
         int knob = 10;
-        int kx = Math.round(x + 2 + (on ? sw - knob - 4 : 0));
-        UiRender.roundedRect(kx, y + 2, knob, knob, knob / 2f, on ? 0xFF18181B : 0xFFA8A8B0);
-    }
-
-    private static void toggleSwitch(int x, int y, boolean on, boolean hover) {
-        int sw = 24, sh = 12;
-        int track = on ? 0xFFD9D9DF : 0xFF333338;
-        if (hover) track = MenuTheme.mix(track, 0xFFFFFFFF, 0.10f);
-        UiRender.roundedRect(x, y, sw, sh, sh / 2f, track);
-        int knob = 8;
         int kx = Math.round(x + 2 + (on ? sw - knob - 4 : 0));
         UiRender.roundedRect(kx, y + 2, knob, knob, knob / 2f, on ? 0xFF18181B : 0xFFA8A8B0);
     }
