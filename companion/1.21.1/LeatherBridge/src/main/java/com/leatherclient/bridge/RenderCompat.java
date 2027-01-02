@@ -76,14 +76,16 @@ public class RenderCompat {
         return client instanceof MinecraftClient minecraft ? minecraft.getCurrentFps() : 0;
     }
 
-    public static double getGamma(Object client) {
-        GameOptions options = getOptions(client);
-        return options == null ? 1.0 : options.getGamma().getValue();
-    }
-
-    public static void setGamma(Object client, double gamma) {
-        GameOptions options = getOptions(client);
-        if (options != null) options.getGamma().setValue(gamma);
+    public static void setWorldTime(Object client, long time) {
+        if (!(client instanceof MinecraftClient mc) || mc.world == null) return;
+        try {
+            mc.world.getLevelProperties().setTimeOfDay(time);
+        } catch (Throwable t) {
+            try {
+                mc.world.setTimeOfDay(time);
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     public static double getFov(Object client) {

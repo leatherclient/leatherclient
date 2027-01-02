@@ -108,6 +108,9 @@ public class LeatherCompanionClient implements ClientModInitializer {
                 }
 
                 boolean isMenuKeyPressed = false;
+                com.leatherclient.mod.hud.modules.AmbienceModule ambience =
+                    com.leatherclient.mod.hud.HudManager.getModule(com.leatherclient.mod.hud.modules.AmbienceModule.class);
+                if (ambience != null) ambience.apply(client);
                 if (settingsKey != null) {
                     while (com.leatherclient.bridge.KeyBindCompat.wasPressed(settingsKey)) {
                         isMenuKeyPressed = true;

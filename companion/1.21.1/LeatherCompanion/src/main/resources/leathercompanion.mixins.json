@@ -18,6 +18,7 @@
     "ParticleManagerMixin",
     "ScreenMixin",
     "SodiumOptionGroupMixin",
+    "GammaMixin",
     "PvPMixin$InteractionManagerMixin",
     "PvPMixin$PlayerEntityMixin",
     "WindowMixin"

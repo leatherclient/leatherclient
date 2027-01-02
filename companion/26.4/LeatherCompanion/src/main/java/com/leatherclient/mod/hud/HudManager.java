@@ -23,7 +23,7 @@ public class HudManager {
         modules.add(new ArmorStatusModule());
         modules.add(new PotionStatusModule());
         modules.add(new ZoomModule());
-        modules.add(new FullbrightModule());
+        modules.add(new AmbienceModule());
         modules.add(new ComboModule());
         modules.add(new CoordinatesModule());
         modules.add(new DirectionModule());

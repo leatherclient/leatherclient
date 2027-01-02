@@ -65,16 +65,23 @@ public class RenderCompat {
         return client instanceof Minecraft minecraft ? minecraft.getFps() : 0;
     }
 
-    public static double getGamma(Object client) {
-        Options options = getOptions(client);
-        return options == null ? 1.0 : options.gamma().get();
-    }
+    private static java.lang.reflect.Field clockTicksField;
 
-    public static void setGamma(Object client, double gamma) {
-        Options options = getOptions(client);
-        // 26.x validates the Brightness option as 0..1 and rejects anything outside it, so clamp
-        // instead of feeding old fullbright values (100.0) that would be ignored with an error log.
-        if (options != null) options.gamma().set(Math.max(0.0, Math.min(1.0, gamma)));
+    public static void setWorldTime(Object client, long time) {
+        if (!(client instanceof Minecraft mc) || mc.level == null) return;
+        try {
+            java.util.Optional<? extends net.minecraft.core.Holder<net.minecraft.world.clock.WorldClock>> holder =
+                mc.level.registryAccess().get(net.minecraft.world.clock.WorldClocks.OVERWORLD);
+            if (holder.isEmpty()) return;
+            Object instance = mc.level.clockManager().getInstance(holder.get());
+            if (clockTicksField == null) {
+                clockTicksField = instance.getClass().getDeclaredField("totalTicks");
+                clockTicksField.setAccessible(true);
+            }
+            clockTicksField.setLong(instance, time);
+            mc.level.environmentAttributes().invalidateTickCache();
+        } catch (Throwable ignored) {
+        }
     }
 
     public static double getFov(Object client) {
