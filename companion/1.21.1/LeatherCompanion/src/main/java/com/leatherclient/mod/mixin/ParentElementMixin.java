@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(ParentElement.class)
 public interface ParentElementMixin {
 
-    @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true, require = 0)
+    @Inject(method = "method_25402", at = @At("HEAD"), cancellable = true, require = 0, remap = false)
     default void leather$screenThemeClick(CallbackInfoReturnable<Boolean> cir) {
         if ((Object) this instanceof Screen screen && VanillaScreenTheme.shouldCaptureClick(screen)) {
             cir.setReturnValue(true);

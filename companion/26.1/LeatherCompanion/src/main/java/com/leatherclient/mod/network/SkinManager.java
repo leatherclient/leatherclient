@@ -90,6 +90,7 @@ public final class SkinManager {
     public static ResolvedSkin get(String playerName, String accountType) {
         if (playerName == null || playerName.isEmpty()) return null;
         String type = normalizeType(accountType);
+        if ("msa".equals(type)) return null;
         String key = cacheKey(playerName, type);
         ResolvedSkin cached = CACHE.get(key);
         if (cached != null) return cached;
@@ -191,7 +192,9 @@ public final class SkinManager {
     /** Blocking helper for the title-screen skin preview: returns the custom 64x64 PNG bytes or null. */
     public static byte[] fetchCustomSkinPng(String playerName) {
         if (playerName == null || playerName.isEmpty()) return null;
-        JsonObject meta = fetchMetadata(playerName, normalizeType(accountTypeFor(playerName)), 2500, 4000);
+        String type = normalizeType(accountTypeFor(playerName));
+        if ("msa".equals(type)) return null;
+        JsonObject meta = fetchMetadata(playerName, type, 2500, 4000);
         if (meta == null || !meta.has("imageBase64")) return null;
         try {
             return Base64.getDecoder().decode(meta.get("imageBase64").getAsString());

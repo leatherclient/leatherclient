@@ -4139,19 +4139,15 @@ async fn fetch_icon(url: String) -> Option<image::Handle> {
 }
 
 async fn fetch_account_avatar(account_type: String, username: String, uuid: String) -> Option<image::Handle> {
-    // A linked Leather custom skin (from the Leather skin service) takes priority for any account.
+    if account_type == "msa" || account_type == "microsoft" {
+        let (w, h, px) = leather_core::fetch_minecraft_head(&uuid).await?;
+        return Some(image::Handle::from_rgba(w, h, px));
+    }
     if let Some((w, h, px)) = leather_core::fetch_leather_skin_head(&username, &account_type).await {
         return Some(image::Handle::from_rgba(w, h, px));
     }
-    if account_type == "msa" || account_type == "microsoft" {
-        // Online accounts: the real current skin head straight from Mojang's session server.
-        let (w, h, px) = leather_core::fetch_minecraft_head(&uuid).await?;
-        Some(image::Handle::from_rgba(w, h, px))
-    } else {
-        // Offline accounts share the default Herobrine face unless they have a Leather custom skin.
-        let bytes = icon_http().get("https://mc-heads.net/avatar/MHF_Herobrine/64").send().await.ok()?.bytes().await.ok()?;
-        Some(image::Handle::from_bytes(bytes))
-    }
+    let bytes = icon_http().get("https://mc-heads.net/avatar/MHF_Herobrine/64").send().await.ok()?.bytes().await.ok()?;
+    Some(image::Handle::from_bytes(bytes))
 }
 
 async fn installed_project_ids(dir: Option<PathBuf>, files: Vec<String>) -> std::collections::HashSet<String> {

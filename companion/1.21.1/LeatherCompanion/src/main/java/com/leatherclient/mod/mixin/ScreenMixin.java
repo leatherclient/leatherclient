@@ -14,8 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(Screen.class)
 public abstract class ScreenMixin {
 
-    // Hidden vanilla title-screen widgets must not react to keyboard activation while the custom title is active.
-    @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true, require = 0)
+    @Inject(method = "method_25404", at = @At("HEAD"), cancellable = true, require = 0, remap = false)
     private void leather$blockTitleKeys(CallbackInfoReturnable<Boolean> cir) {
         if ((Object) this instanceof TitleScreen && LeatherTitleMenu.active()) cir.setReturnValue(true);
     }

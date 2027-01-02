@@ -14,6 +14,19 @@ public class AbstractClientPlayerEntityMixin {
 
     private static final java.util.Map<java.util.UUID, Object[]> SKIN_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Set<java.util.UUID> LOGGED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static Identifier defaultElytra;
+
+    private static Identifier defaultElytra() {
+        if (defaultElytra == null) {
+            Identifier modern = com.leatherclient.bridge.RenderCompat.textureIdentifier(
+                "minecraft", "textures/entity/equipment/wings/elytra.png");
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            defaultElytra = mc != null && mc.getResourceManager().getResource(modern).isPresent()
+                ? modern
+                : com.leatherclient.bridge.RenderCompat.textureIdentifier("minecraft", "textures/entity/elytra.png");
+        }
+        return defaultElytra;
+    }
 
     @Inject(method = "getSkin", at = @At("RETURN"), cancellable = true, require = 0)
     private void injectLeatherCape(CallbackInfoReturnable<PlayerSkin> cir) {
@@ -42,7 +55,8 @@ public class AbstractClientPlayerEntityMixin {
         }
 
         String key = (dynamicCape != null ? dynamicCape.toString() : "-") + "|"
-            + (custom != null ? custom.texture + ":" + custom.model + ":" + custom.updatedAt : "-");
+            + (custom != null ? custom.texture + ":" + custom.model + ":" + custom.updatedAt : "-")
+            + "|" + System.identityHashCode(original);
         java.util.UUID uuid = player.getUUID();
         Object[] cached = SKIN_CACHE.get(uuid);
         if (cached != null && (int) cached[2] == com.leatherclient.mod.api.LeatherApi.generation() && key.equals(cached[0])) {
@@ -55,7 +69,7 @@ public class AbstractClientPlayerEntityMixin {
             custom != null ? custom.texture : null,
             custom != null ? custom.model : null,
             dynamicCape,
-            dynamicCape);
+            dynamicCape != null ? defaultElytra() : null);
         SKIN_CACHE.put(uuid, new Object[]{key, modified, com.leatherclient.mod.api.LeatherApi.generation()});
         cir.setReturnValue(modified);
     }

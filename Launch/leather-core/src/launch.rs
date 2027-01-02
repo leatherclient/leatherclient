@@ -193,15 +193,20 @@ pub async fn ensure_leather_dependencies(
         Err(e) => log(format!("[WARNING] Could not check mods for corruption: {}", e)),
     }
 
-    let mut essentials = vec![
+    let essentials = vec![
         ("P7dR8mSH", "Fabric API", "fabric-api", true),
         ("AANobbMI", "Sodium", "sodium", false),
+        ("PtjYWJkn", "Sodium Extra", "sodium-extra", false),
+        ("Bh37bMuy", "Reese's Sodium Options", "reeses-sodium-options", false),
+        ("YL57xq9U", "Iris Shaders", "iris", false),
         ("gvQqBUqZ", "Lithium", "lithium", false),
-        ("NNAgCjsB", "EntityCulling", "entityculling", false),
+        ("uXXizFIs", "FerriteCore", "ferritecore", false),
+        ("5ZwdcRci", "ImmediatelyFast", "immediatelyfast", false),
+        ("NNAgCjsB", "Entity Culling", "entityculling", false),
+        ("g96Z4WVZ", "BadOptimizations", "badoptimizations", false),
+        ("LQ3K71Q1", "Dynamic FPS", "dynamic-fps", false),
+        ("mOgUt4GM", "Mod Menu", "modmenu", false),
     ];
-    if crate::check_nvidia_gpu(State(state)).await.unwrap_or(false) {
-        essentials.push(("xN0bAWe1", "Nvidium", "nvidium", false));
-    }
 
     let installed_has = |m: &str| -> bool {
         crate::get_instance_mods(State(state), instance.id.clone())
@@ -441,4 +446,31 @@ pub async fn apply_mod_updates(state: &AppState, instance_id: &str, updates: Vec
         done += 1;
     }
     (done, failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_mod_file;
+
+    #[test]
+    fn mod_matchers_match_published_filenames() {
+        let cases = [
+            ("fabric-api-0.141.7+1.21.11.jar", "fabric-api"),
+            ("sodium-fabric-0.8.15+mc1.21.11.jar", "sodium"),
+            ("sodium-extra-fabric-0.9.6+mc1.21.11.jar", "sodium-extra"),
+            ("reeses-sodium-options-fabric-2.2.9+mc1.21.11.jar", "reeses-sodium-options"),
+            ("iris-fabric-1.10.8+mc1.21.11.jar", "iris"),
+            ("lithium-fabric-0.21.4+mc1.21.11.jar", "lithium"),
+            ("ferritecore-8.2.0-fabric.jar", "ferritecore"),
+            ("ImmediatelyFast-Fabric-1.14.5+1.21.11.jar", "immediatelyfast"),
+            ("entityculling-fabric-1.12.3-mc1.21.11.jar", "entityculling"),
+            ("BadOptimizations-3.0.3-1.21.10-11.jar", "badoptimizations"),
+            ("dynamic-fps-3.11.6+minecraft-1.21.11-fabric.jar", "dynamic-fps"),
+            ("modmenu-17.0.1.jar", "modmenu"),
+        ];
+        for (file, matcher) in cases {
+            assert!(is_mod_file(file, matcher), "{file} should match {matcher}");
+        }
+        assert!(!is_mod_file("sodium-extra-fabric-0.9.6+mc1.21.11.jar", "sodium"));
+    }
 }

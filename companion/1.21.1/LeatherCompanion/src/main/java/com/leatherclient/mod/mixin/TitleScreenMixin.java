@@ -36,9 +36,7 @@ public class TitleScreenMixin {
         if (LeatherTitleMenu.active()) ci.cancel();
     }
 
-    // The vanilla widgets are still in the screen's child list even though they aren't drawn,
-    // so swallow their clicks.
-    @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true, require = 0)
+    @Inject(method = "method_25402", at = @At("HEAD"), cancellable = true, require = 0, remap = false)
     private void leather$blockClicks(CallbackInfoReturnable<Boolean> cir) {
         if (LeatherTitleMenu.active()) cir.setReturnValue(true);
     }
